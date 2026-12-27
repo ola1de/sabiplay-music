@@ -179,11 +179,11 @@ Honest list — these are real gaps, not fine print:
 > Numbers below are placeholders to be filled from the actual verification
 > run. Do not ship this report with placeholders still in place.
 
-- `flutter analyze`: TODO-FILL (result / issue count)
-- Unit tests (`flutter test`): TODO-FILL (passed / total)
-- Release APK file name: TODO-FILL
-- Release APK size (bytes): TODO-FILL
-- Release APK SHA-256: TODO-FILL
-- Release signing certificate SHA-1 (for the Android OAuth client): TODO-FILL
-- Windows CI run (workflow run link / artifact names): TODO-FILL
-- Device test (Samsung Galaxy A56, per TESTING.md): TODO-FILL (date / outcome)
+- `flutter analyze`: no errors/warnings; 21 info-level issues (deprecated imports/APIs) — 2026-12-27, local + CI
+- Unit tests (`flutter test`): 14/14 passed — 2026-12-27, local + CI
+- Release APK file name: SabiPlayMusic-v1.0.0.apk (built by GitHub Actions run 52179086422, re-signed locally with the release keystore; CI has no keystore secrets so its artifact is debug-signed)
+- Release APK size (bytes): 65,355,439 (universal APK, all ABIs)
+- Release APK SHA-256: 3aece56db1019f731fca29f7151f8a3712a9cf8248c559cd95799e4740dbd18a
+- Release signing certificate SHA-1 (for the Android OAuth client, package ng.olawande.sabiplay): 08:83:34:64:A0:ED:32:44:FB:4F:81:4F:24:89:FE:C6:95:99:C7:B7
+- Windows CI run: https://github.com/ola1de/sabiplay-music/actions/runs/52179091145 (success) — SabiPlayMusic-Windows-v1.0.0.zip (13,353,095 bytes, SHA-256 ef553a43ba79a5c8847a1a76659464d1ebd566d444a59ea246db05703c9ca2b3), SabiPlayMusic-Windows-Setup-v1.0.0.exe (11,341,904 bytes, SHA-256 12fbdfeb6c8bb8d5e7b1fd70019fa56a52c576991d940eb0562b34f8dcdd798f). Android CI run: https://github.com/ola1de/sabiplay-music/actions/runs/52179086422 (success, 7m15s). Repo made public 2026-12-27 by user decision after private-repo Actions billing block.
+- Device test (Samsung Galaxy A56, per TESTING.md): NOT YET DONE — first install/test on the user device is the next step
