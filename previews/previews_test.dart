@@ -233,6 +233,71 @@ void main() {
         '04-lyrics');
   });
 
+  Future<void> shotDesktop(WidgetTester tester, Widget app, String name) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(app);
+    await settle(tester);
+    await expectLater(
+        find.byType(MaterialApp), matchesGoldenFile('../release/previews/$name.png'));
+  }
+
+  testWidgets('preview windows home', (tester) async {
+    await shotDesktop(tester, const SabiPlayApp(), 'windows-01-home');
+  });
+
+  testWidgets('preview windows player', (tester) async {
+    final tracks = rows('chart_tracks').map(Track.fromDeezer).map(lt).toList();
+    final queue = [
+      for (final t in tracks)
+        Track(
+          id: 'audius-${t.id}',
+          title: t.title,
+          artist: t.artist,
+          album: t.album,
+          artworkUrl: t.artworkUrl,
+          durationSec: t.durationSec,
+          streamUrl: 'https://api.audius.co/v1/tracks/x/stream',
+          source: TrackSource.audius,
+          genre: 'Afrobeats',
+          year: '2024',
+        )
+    ];
+    await shotDesktop(
+        tester,
+        MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: sabiTheme(true),
+          home: FullPlayerScreen(queue: queue, index: 0),
+        ),
+        'windows-02-player');
+  });
+
+  testWidgets('preview windows lyrics', (tester) async {
+    final tracks = rows('chart_tracks').map(Track.fromDeezer).map(lt).toList();
+    await shotDesktop(
+        tester,
+        MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: sabiTheme(true),
+          home: LyricsScreen(track: tracks.first),
+        ),
+        'windows-03-lyrics');
+  });
+
+  testWidgets('preview windows library', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const SabiPlayApp());
+    await settle(tester);
+    await tester.tap(find.text('Library'));
+    await settle(tester);
+    await expectLater(find.byType(MaterialApp),
+        matchesGoldenFile('../release/previews/windows-04-library.png'));
+  });
+
   testWidgets('preview library', (tester) async {
     tester.view.physicalSize = const Size(412 * 2, 915 * 2);
     tester.view.devicePixelRatio = 2.0;
