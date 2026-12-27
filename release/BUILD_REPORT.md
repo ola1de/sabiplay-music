@@ -1,0 +1,189 @@
+# SabiPlay Music — Build Report (v1.0.0)
+
+Engineering report for the Flutter app **SabiPlay Music**
+(package `ng.olawande.sabiplay`, version `1.0.0+1` in `pubspec.yaml`),
+targeting Android and Windows from one codebase.
+
+Built by Omotoso Omotayo Olawande — github.com/ola1de
+
+This report describes what is in the code as of writing. Anything not yet
+verified on a real device is called out as such — see
+[Known limitations](#known-limitations) and [Verification](#verification).
+Manual test steps live in [TESTING.md](TESTING.md); user-facing install and
+usage instructions live in [README.md](README.md); key setup lives in
+[API_CONFIG_GUIDE.md](API_CONFIG_GUIDE.md).
+
+## Architecture
+
+Single Flutter app, no backend of its own. State is local-first: library and
+settings persist on device (JSON in the app documents folder plus
+SharedPreferences). Optional sync is bring-your-own Supabase (see
+`supabase/`). All third-party services are called directly from the client
+with either no key or the user's own key; no keys are embedded in the build.
+
+### `lib/` files
+
+| File | Responsibility |
+|---|---|
+| `lib/main.dart` | App entry, theme, root shell (Home / Explore / Search / Library, floating pill nav on narrow screens, navigation rail on wide), splash, onboarding gate, widget-action handling, keyboard shortcuts, Windows window + system tray setup, desktop mini-player mode (400×190, always-on-top). |
+| `lib/models.dart` | Core models: `Track` (sources: deezer, local, youtube, imported, audius, jamendo), `Album`, `Artist`, `RemotePlaylist`, `Playlist`, and pure `PlaylistOps` (duplicate/merge/sort/dedupe/export, unit-tested). Deezer previews are explicitly not a listening mode (`isPreview` is always false). |
+| `lib/services.dart` | Catalog adapters and storage: `DeezerCatalog` (metadata/artwork/charts), `YouTubeCatalog` (Data API v3 with the user's key), `AudiusCatalog` (keyless full streams), `JamendoCatalog` (user `client_id`), `LyricsService` (LRCLIB), `MetadataService` (iTunes Search + MusicBrainz enrichment, cached), `LibraryStore` (playlists, liked, history, local files, settings, optional Supabase sync), `DownloadManager` (user-supplied authorised direct audio URLs; progress, pause/resume via HTTP Range, cancel, retry). |
+| `lib/player.dart` | Playback engine: `just_audio` wrapped in `audio_service` (`SabiPlayer`) for local/downloaded/Audius/Jamendo full audio — background playback, lock-screen/notification controls, media buttons. Owns queue state, shuffle/repeat, sleep timer (presets/custom/end-of-track, final-minute fade for direct audio), dynamic accent from artwork, and syncing state to the Android home-screen widgets. YouTube tracks never enter this player. |
+| `lib/player_screen.dart` | Unified full-song player screen: native audio UI for local/Audius/Jamendo tracks; official YouTube embedded player for catalog tracks (queue/seek/shuffle/repeat wired to the embed); sleep-timer sheet; queue screen; synced-lyrics screen (LRCLIB, tap-to-seek, word highlight when enhanced LRC exists, per-track ±0.1s offset); standalone YouTube screen. |
+| `lib/screens.dart` | Home (hero/trending, daily mixes, playlists, new releases, artists, genres, Audius trending), Explore (moods/genres), Search, Artist/Album/RemotePlaylist pages, user playlist page (rename/describe/artwork/duplicate/merge/sort/dedupe/public/export/share/reorder), Library, Downloads/Offline (import files/folder, download-from-link, task list with pause/resume/retry/cancel). |
+| `lib/settings_screen.dart` | Profile (Google sign-in state, listening stats), Settings (theme, accent/dynamic colour, app-icon switch, nav icon style, font size, compact layout, artwork style, mini-player style, lyrics options, start screen, home-section reorder/show-hide, music-source keys, account, Supabase sync, library export/import, downloads & storage, About), About screen, onboarding. |
+| `lib/migration_screen.dart` | Library migration wizard: YouTube playlist (user's Data API key), Deezer playlist, Google Takeout / CSV / JSON file; matched/unmatched/duplicates review before saving. |
+| `lib/matcher.dart` | Pure migration matching (title/artist normalisation and 0–1 confidence scoring, CSV and Takeout parsing), unit-tested. |
+| `lib/lyrics.dart` | Pure LRC synced-lyrics parsing (multi-timestamp lines, word timings, active-line index), unit-tested. |
+| `lib/queue_logic.dart` | Pure queue navigation logic (next/previous under repeat off/all/one, shuffle), unit-tested. |
+| `lib/widgets.dart` | Shared UI: design/motion tokens, artwork, section headers, track tiles (incl. "Download for offline" where a track carries an authorised download URL), media cards, mini-player, shimmer skeletons, credit strip (exact credit line, animated coffee cup, tap-to-copy BTC/ETH/BNB). |
+
+Native/platform pieces outside `lib/` (not covered in depth here): Android
+home-screen widgets (`NowPlayingWidget`, `ShortcutsWidget`, `SearchWidget`)
+and app-icon switching in `android/app/src/main/kotlin/ng/olawande/sabiplay/`;
+Windows runner under `windows/`; Inno Setup script `installer/sabiplay.iss`;
+GitHub Actions workflow `.github/workflows/build-windows.yml`.
+
+### Key dependencies
+
+`just_audio` + `audio_service` (native playback/background),
+`youtube_player_iframe` (official YouTube embed), `google_sign_in`,
+`file_picker`, `share_plus`, `url_launcher`, `http`, `shared_preferences`,
+`path_provider`, `window_manager` + `tray_manager` (Windows desktop).
+
+## Legal model
+
+The app is designed to stay inside each service's rules. In plain terms:
+
+- **No ripping, no ad-blocking, no DRM bypass.** There is no yt-dlp-style
+  extraction, no stream saving, and no attempt to remove or skip ads.
+- **YouTube** full songs play **only** through YouTube's official embedded
+  player, which stays visible in the app. YouTube's own ads may show inside
+  it. There is **no background playback and no downloading** for YouTube
+  tracks, and the UI says so.
+- **YouTube Data API v3 / Google OAuth** are used only with the user's own
+  API key / OAuth clients (see API_CONFIG_GUIDE.md). The app ships with no
+  keys embedded. OAuth does not grant YouTube Music library access, and the
+  app does not pretend otherwise.
+- **Deezer** public API is used for **metadata, artwork, search and charts
+  only**. There is no 30-second preview listening mode; tapping a catalog
+  song plays the full song via the routes above, not a Deezer preview.
+- **Audius** provides keyless full-song streams via its public API; these
+  play through the native player (background/lock-screen allowed).
+- **Jamendo** provides full streams using the user's own free `client_id`.
+  A track is downloadable in-app only where Jamendo marks it
+  `audiodownload_allowed`.
+- **LRCLIB** provides synced/plain lyrics. Lyrics are real timestamped data
+  or clearly unsynchronised — never faked timings.
+- **iTunes Search** and **MusicBrainz** are used only for metadata
+  enrichment (artwork, album, genre, year, ISRC), cached on device.
+- **Downloads** are limited to the user's own imported files, direct links
+  to audio the user owns or is authorised to download, and Jamendo tracks
+  marked download-allowed. The download manager never downloads YouTube or
+  Deezer catalog streams.
+- **No ads are inserted by the app**, and there is no SabiPlay backend or
+  tracking server. Optional sync lives in the user's own Supabase project.
+- **Spotify is not included** in v1 and no Spotify API, branding or content
+  is used.
+
+## Feature checklist
+
+Implemented in code (device verification status: see Verification):
+
+- [x] Home with trending hero, continue listening, daily mixes (generated
+      on device), playlists, trending/new releases, popular artists, genres,
+      Audius trending; sections reorderable and hideable.
+- [x] Explore (moods/genres) and Search across catalog sources.
+- [x] Full-song playback: catalog songs via official YouTube embed (with
+      API key for exact matching), Audius keyless full streams, Jamendo full
+      streams with user `client_id`, local/downloaded files offline.
+- [x] Native playback with background play, lock-screen/notification
+      controls and media buttons for direct-audio tracks.
+- [x] Queue, shuffle, repeat off/all/one, seek, mini-player.
+- [x] Synced lyrics (LRCLIB) with tap-to-seek, word highlight when data
+      exists, per-track sync offset, adjustable lyrics font/highlight.
+- [x] Automatic metadata enrichment (iTunes Search + MusicBrainz).
+- [x] Playlists: create, reorder, rename, description, cover art, duplicate,
+      merge, sort, dedupe, public/private flag, export JSON/CSV, share.
+- [x] Liked songs, listening history, play counts, profile stats.
+- [x] Library migration: YouTube playlist (user key), Deezer playlist,
+      Google Takeout / CSV / JSON, with matched/unmatched/duplicate review.
+- [x] Downloads/Offline: import audio files, import folder (recursive),
+      download from authorised direct URL with progress/pause/resume/
+      cancel/retry, Wi-Fi-only option, storage usage display.
+- [x] Sleep timer: 5/10/15/30/45/60-minute presets, custom 1–120 minutes,
+      end-of-track, pause-vs-stop, extend +10, cancel, final-minute fade
+      for direct audio, pause-at-expiry for YouTube embeds.
+- [x] Customization: theme (dark/light/system), accent colour + custom
+      colour, dynamic colour from artwork, Android app-icon variants,
+      nav icon style, font size, compact layout, artwork style, mini-player
+      style, lyrics options, start screen, home sections.
+- [x] Android home-screen widgets: Now Playing, Shortcuts, Search.
+- [x] Google sign-in (profile name/email/avatar) — needs OAuth clients,
+      see limitations.
+- [x] Optional Supabase sync (user's own project) and library
+      export/import file.
+- [x] Windows: side-rail layout, always-on-top desktop mini-player, system
+      tray controls, keyboard shortcuts; portable zip + Inno Setup
+      installer produced by GitHub Actions.
+- [x] Credit strip with exact credit line and tap-to-copy BTC/ETH/BNB.
+
+## Known limitations
+
+Honest list — these are real gaps, not fine print:
+
+- **Crossfade, equalizer and loudness normalization are omitted, not
+  faked.** There are no placeholder toggles pretending to work; the features
+  simply are not in v1. (The animated bars in the UI are a playing
+  indicator, not an equalizer.)
+- **Google sign-in is not fully wired yet.** It needs an **Android OAuth
+  client** created with the release signing SHA-1, and a **desktop OAuth
+  client** for Windows. The Google Cloud project, API key and consent screen
+  already exist (see API_CONFIG_GUIDE.md); until the clients are created,
+  sign-in will report that it is not configured, and the app works fully
+  without it. On Windows the current code path also tells the user an OAuth
+  client is needed for the platform.
+- **Settings search is not implemented.** Settings is a single scrollable
+  list with section headers; there is no search box filtering it.
+- **Windows exe only via CI.** No Windows binary exists in this repo and
+  none can be compiled on the Linux development VM. `.github/workflows/
+  build-windows.yml` builds the portable zip (always) and the Inno Setup
+  installer from `installer/sabiplay.iss` (best-effort) on a Windows runner.
+  The installer is not code-signed, so SmartScreen may warn.
+- **Windows 11 Widgets board is not supported in v1.** It requires MSIX
+  packaging plus a COM widget provider. Android home-screen widgets exist;
+  on Windows the equivalents are the always-on-top mini-player and tray
+  controls.
+- **YouTube exact matching needs the user's API key.** YouTube removed
+  search-by-query from the embedded player, so without a Data API key the
+  app cannot reliably resolve a catalog song to the exact YouTube video;
+  it shows setup guidance instead of playing a preview or guessing. Audius
+  and downloads work keyless regardless.
+- **Widget play/pause opens the app.** Tapping playback controls on the
+  Android Now Playing widget launches/foregrounds SabiPlay to apply the
+  action (next/previous likewise route through the app). It is not a silent
+  background control in v1.
+- **No emulator or physical-device test has been run yet.** The first real
+  test is on the user's Samsung Galaxy A56, following TESTING.md. Until
+  then, on-device behaviour (widgets, icon switching, lock-screen controls,
+  background playback, sideload install) is implemented but unverified.
+- **YouTube playback constraints are inherent**: visible player, YouTube
+  ads may show, no background play, no downloads, and availability depends
+  on the video being embeddable in the user's region.
+- **Quota**: YouTube search/matching uses the user's own free Data API
+  quota (10,000 units/day; a search costs 100). Hitting the quota pauses
+  YouTube matching until reset; other sources keep working.
+
+## Verification
+
+> Numbers below are placeholders to be filled from the actual verification
+> run. Do not ship this report with placeholders still in place.
+
+- `flutter analyze`: TODO-FILL (result / issue count)
+- Unit tests (`flutter test`): TODO-FILL (passed / total)
+- Release APK file name: TODO-FILL
+- Release APK size (bytes): TODO-FILL
+- Release APK SHA-256: TODO-FILL
+- Release signing certificate SHA-1 (for the Android OAuth client): TODO-FILL
+- Windows CI run (workflow run link / artifact names): TODO-FILL
+- Device test (Samsung Galaxy A56, per TESTING.md): TODO-FILL (date / outcome)

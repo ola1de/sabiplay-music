@@ -1,0 +1,41 @@
+name: Build Android APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'lib/**'
+      - 'android/**'
+      - 'pubspec.yaml'
+      - '.github/workflows/build-android.yml'
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Restore release keystore (optional)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.SABIPLAY_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.SABIPLAY_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            mkdir -p release/PRIVATE-keystore-backup-NEVER-LOSE
+            echo "$KEYSTORE_BASE64" | base64 -d > release/PRIVATE-keystore-backup-NEVER-LOSE/sabiplay-release.jks
+            printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=sabiplay\nstoreFile=../../release/PRIVATE-keystore-backup-NEVER-LOSE/sabiplay-release.jks\n' "$KEYSTORE_PASSWORD" "$KEYSTORE_PASSWORD" > android/key.properties
+          fi
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - run: flutter test
+      - run: flutter build apk --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SabiPlayMusic-apk
+          path: build/app/outputs/flutter-apk/app-release.apk

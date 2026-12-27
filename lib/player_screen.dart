@@ -1,0 +1,1064 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:ui';
+import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:youtube_player_iframe/youtube_player_iframe.dart';
+import 'lyrics.dart';
+import 'models.dart';
+import 'player.dart';
+import 'queue_logic.dart';
+import 'services.dart';
+import 'settings_screen.dart' show SettingsScreen;
+import 'widgets.dart';
+
+String fmtDur(Duration d) {
+  final m = d.inMinutes;
+  final s = (d.inSeconds % 60).toString().padLeft(2, '0');
+  return '$m:$s';
+}
+
+
+/// Unified full-song player.
+/// - Local/downloaded/Audius/Jamendo tracks: native audio (background,
+///   lock-screen, offline where downloaded).
+/// - Catalog tracks: FULL song in the official YouTube embedded player,
+///   visible on this screen, autoplay, queue/seek/shuffle/repeat wired to
+///   the embed. No previews, no extraction, no ad-blocking.
+class FullPlayerScreen extends StatefulWidget {
+  final List<Track>? queue;
+  final int index;
+  const FullPlayerScreen({super.key, this.queue, this.index = 0});
+  @override
+  State<FullPlayerScreen> createState() => _FullPlayerScreenState();
+}
+
+class _FullPlayerScreenState extends State<FullPlayerScreen> {
+  late List<Track> _queue;
+  late int _index;
+  bool _shuffle = false;
+  SabiRepeatMode _repeat = SabiRepeatMode.off;
+  YoutubePlayerController? _yt;
+  StreamSubscription? _ytSub;
+  bool _ytPlaying = false;
+  bool _resolving = false;
+  String? _ytError;
+  bool _needsKey = false;
+  Track? _enriched;
+
+  Track get track => _enriched ?? _queue[_index];
+  bool get isNative => track.playableUri != null;
+
+  @override
+  void initState() {
+    super.initState();
+    _queue = widget.queue ?? player.queueTracks;
+    _index = widget.queue != null ? widget.index : player.index;
+    if (_queue.isEmpty) _queue = store.history;
+    if (_index < 0 || _index >= _queue.length) _index = 0;
+    _startCurrent();
+  }
+
+  @override
+  void dispose() {
+    player.onSleepExpire = null;
+    _ytSub?.cancel();
+    _yt?.close();
+    super.dispose();
+  }
+
+  Future<void> _startCurrent() async {
+    _enriched = null;
+    final t = _queue[_index];
+    metadataService.enrich(t).then((e) {
+      if (mounted && _queue[_index].id == t.id) setState(() => _enriched = e);
+    });
+    store.recordPlay(t);
+    if (t.playableUri != null) {
+      _ytSub?.cancel();
+      _yt?.close();
+      _yt = null;
+      await player.playTracks(_queue, _index);
+      if (mounted) setState(() {});
+      return;
+    }
+    await player.pause();
+    player.onSleepExpire = () async => _yt?.pauseVideo();
+    await _startYouTube(t);
+  }
+
+  Future<void> _startYouTube(Track t) async {
+    setState(() {
+      _resolving = true;
+      _ytError = null;
+      _needsKey = false;
+    });
+    var videoId = t.youtubeId;
+    final yt = youtubeCatalog;
+    if (videoId == null && yt != null) {
+      try {
+        final results = await yt.searchTracks('${t.artist} ${t.title} official audio');
+        if (results.isNotEmpty) {
+          videoId = results.first.youtubeId;
+          if (videoId != null) metadataService.cacheYoutubeId(t, videoId);
+        }
+      } catch (e) {
+        _ytError = '$e';
+      }
+    }
+    if (!mounted) return;
+    _ytSub?.cancel();
+    _yt?.close();
+    _yt = YoutubePlayerController(
+      params: const YoutubePlayerParams(
+        showControls: true,
+        showFullscreenButton: true,
+        enableCaption: true,
+      ),
+    );
+    _ytSub = _yt!.stream.listen((v) {
+      if (!mounted) return;
+      final playing = v.playerState == PlayerState.playing;
+      if (playing != _ytPlaying) setState(() => _ytPlaying = playing);
+      if (v.playerState == PlayerState.ended) _next(auto: true);
+    });
+    setState(() => _resolving = false);
+    // Give the webview a moment to initialise, then load.
+    await Future.delayed(const Duration(milliseconds: 600));
+    if (!mounted || _yt == null) return;
+    if (videoId != null) {
+      await _yt!.loadVideoById(videoId: videoId);
+    } else if (mounted) {
+      // YouTube removed embed search-by-query; exact matching needs the
+      // user's free Data API key. Show one-tap setup instead of a preview.
+      setState(() => _needsKey = true);
+    }
+  }
+
+  Future<void> _next({bool auto = false}) async {
+    final n = QueueLogic.nextIndex(
+        current: _index, length: _queue.length, repeat: _repeat, shuffle: _shuffle, auto: auto);
+    if (n == null) return;
+    if (n == _index && auto && _repeat == SabiRepeatMode.one) {
+      if (isNative) {
+        await player.seek(Duration.zero);
+        await player.play();
+      } else {
+        await _yt?.seekTo(seconds: 0);
+        await _yt?.playVideo();
+      }
+      return;
+    }
+    setState(() => _index = n);
+    await _startCurrent();
+  }
+
+  Future<void> _previous() async {
+    final p = QueueLogic.previousIndex(
+        current: _index, length: _queue.length, repeat: _repeat);
+    if (p == null) return;
+    setState(() => _index = p);
+    await _startCurrent();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_queue.isEmpty) {
+      return const Scaffold(
+          body: EmptyState(
+              icon: Icons.music_off, title: 'Nothing playing', message: 'Pick a song to start.'));
+    }
+    final t = track;
+    final radius = switch (store.playerStyle) {
+      'circle' => 999.0,
+      'square' => 8.0,
+      _ => 28.0,
+    };
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          isNative
+              ? (t.isLocal ? 'Offline • Downloaded' : 'Full song • ${t.source.name}')
+              : 'Full song • YouTube',
+          style: const TextStyle(fontSize: 15, fontFamily: 'Roboto'),
+        ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.lyrics),
+            tooltip: 'Lyrics',
+            onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => LyricsScreen(
+                          track: t,
+                          onSeek: isNative
+                              ? null
+                              : (d) => _yt?.seekTo(seconds: d.inMilliseconds / 1000),
+                          positionStream: isNative
+                              ? null
+                              : _yt?.getCurrentPositionStream(),
+                        ))),
+          ),
+          IconButton(
+            icon: const Icon(Icons.queue_music),
+            tooltip: 'Queue',
+            onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => QueueScreen(
+                          queue: _queue,
+                          currentIndex: _index,
+                          onJump: (i) {
+                            setState(() => _index = i);
+                            _startCurrent();
+                          },
+                        ))),
+          ),
+          IconButton(icon: const Icon(Icons.more_vert), onPressed: () => showTrackMenu(context, t)),
+        ],
+      ),
+      body: Stack(children: [
+        if (t.artworkUrl != null)
+          Positioned.fill(
+            child: ImageFiltered(
+              imageFilter: ImageFilter.blur(sigmaX: 48, sigmaY: 48),
+              child: t.artworkUrl!.startsWith('http')
+                  ? Image.network(t.artworkUrl!, fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => const SizedBox())
+                  : Image.memory(File(t.artworkUrl!).readAsBytesSync(), fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => const SizedBox()),
+            ),
+          ),
+        Positioned.fill(
+            child: Container(
+                color: Theme.of(context).scaffoldBackgroundColor.withValues(alpha: 0.74))),
+        SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Column(children: [
+              const SizedBox(height: 8),
+              if (isNative)
+                LayoutBuilder(builder: (context, c) {
+                  final size = c.maxWidth.clamp(200.0, 420.0);
+                  return Hero(
+                    tag: 'now-playing-artwork',
+                    child: Container(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(radius),
+                        boxShadow: [
+                          BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.55),
+                              blurRadius: 36,
+                              offset: const Offset(0, 18)),
+                        ],
+                      ),
+                      child: AnimatedSwitcher(
+                        duration: Motion.standard,
+                        child: Artwork(
+                            key: ValueKey(t.id), url: t.artworkUrl, size: size, radius: radius),
+                      ),
+                    ),
+                  );
+                })
+              else if (_yt != null)
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(20),
+                  child: YoutubePlayer(controller: _yt!, aspectRatio: 16 / 9),
+                )
+              else
+                const SizedBox(
+                    height: 220, child: Center(child: CircularProgressIndicator())),
+              if (_resolving)
+                const Padding(
+                  padding: EdgeInsets.only(top: 12),
+                  child: Text('Finding the full song on YouTube…'),
+                ),
+              if (_needsKey)
+                Container(
+                  margin: const EdgeInsets.only(top: 14),
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context)
+                        .colorScheme
+                        .surfaceContainerHigh
+                        .withValues(alpha: 0.85),
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(color: Colors.white10),
+                  ),
+                  child: Column(children: [
+                    const Text('One quick step to play full songs',
+                        style: TextStyle(
+                            fontFamily: 'Roboto',
+                            fontWeight: FontWeight.w900,
+                            fontSize: 17)),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Paste your free YouTube Data API key once (Google Cloud Console → project "SabiPlay Music" → Credentials → "SabiPlay YouTube Data API") and every song plays in full, automatically matched. Audius songs and your downloads already play with no key.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Colors.grey.shade400, height: 1.45),
+                    ),
+                    const SizedBox(height: 14),
+                    Wrap(spacing: 10, runSpacing: 10, alignment: WrapAlignment.center, children: [
+                      FilledButton.icon(
+                        icon: const Icon(Icons.key),
+                        label: const Text('Paste API key in Settings'),
+                        onPressed: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (_) => const SettingsScreen())),
+                      ),
+                      FilledButton.tonalIcon(
+                        icon: const Icon(Icons.smart_display),
+                        label: const Text('Search on YouTube'),
+                        onPressed: () => launchUrl(
+                          Uri.parse(
+                              'https://www.youtube.com/results?search_query=${Uri.encodeQueryComponent('${t.artist} ${t.title}')}'),
+                          mode: LaunchMode.externalApplication,
+                        ),
+                      ),
+                    ]),
+                  ]),
+                ),
+              if (_ytError != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Text(_ytError!, style: TextStyle(color: Colors.red.shade300)),
+                ),
+              const SizedBox(height: 22),
+              Row(children: [
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(t.title,
+                        style: Theme.of(context)
+                            .textTheme
+                            .headlineSmall
+                            ?.copyWith(fontWeight: FontWeight.w800),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis),
+                    Text('${t.artist}${t.album.isNotEmpty ? ' • ${t.album}' : ''}',
+                        style: TextStyle(color: Colors.grey.shade400),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis),
+                  ]),
+                ),
+                ListenableBuilder(
+                  listenable: store,
+                  builder: (context, _) => IconButton(
+                    icon: TweenAnimationBuilder<double>(
+                      tween: Tween(begin: 0.6, end: 1.0),
+                      duration: Motion.standard,
+                      curve: Motion.spring,
+                      key: ValueKey(store.isLiked(t)),
+                      builder: (context, scale, child) =>
+                          Transform.scale(scale: scale, child: child),
+                      child: Icon(store.isLiked(t) ? Icons.favorite : Icons.favorite_border,
+                          color: store.isLiked(t) ? kAccent : null, size: 30),
+                    ),
+                    onPressed: () => store.toggleLike(t),
+                  ),
+                ),
+              ]),
+              const SizedBox(height: 14),
+              if (isNative)
+                StreamBuilder<Duration>(
+                  stream: player.positionStream,
+                  builder: (context, snap) {
+                    final pos = snap.data ?? Duration.zero;
+                    final dur = player.duration ?? Duration(seconds: t.durationSec);
+                    return _seekBar(pos, dur, (d) => player.seek(d));
+                  },
+                )
+              else if (_yt != null)
+                StreamBuilder<Duration>(
+                  stream: _yt!.getCurrentPositionStream(),
+                  builder: (context, snap) {
+                    final pos = snap.data ?? Duration.zero;
+                    final dur = Duration(seconds: t.durationSec);
+                    return _seekBar(
+                        pos, dur, (d) => _yt!.seekTo(seconds: d.inMilliseconds / 1000));
+                  },
+                ),
+              ListenableBuilder(
+                listenable: player,
+                builder: (context, _) => Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: [
+                      IconButton(
+                        icon: Icon(Icons.shuffle, color: _shuffle ? kAccent : null),
+                        onPressed: () => setState(() => _shuffle = !_shuffle),
+                      ),
+                      IconButton(
+                          icon: const Icon(Icons.skip_previous, size: 40),
+                          onPressed: _previous),
+                      IconButton(
+                        icon: PlayPauseIcon(
+                            playing: isNative ? player.playing : _ytPlaying, size: 76),
+                        onPressed: () {
+                          if (isNative) {
+                            player.playing ? player.pause() : player.play();
+                          } else {
+                            _ytPlaying ? _yt?.pauseVideo() : _yt?.playVideo();
+                          }
+                        },
+                      ),
+                      IconButton(
+                          icon: const Icon(Icons.skip_next, size: 40),
+                          onPressed: () => _next()),
+                      IconButton(
+                        icon: Icon(
+                          _repeat == SabiRepeatMode.one ? Icons.repeat_one : Icons.repeat,
+                          color: _repeat == SabiRepeatMode.off ? null : kAccent,
+                        ),
+                        onPressed: () => setState(() {
+                          _repeat = switch (_repeat) {
+                            SabiRepeatMode.off => SabiRepeatMode.all,
+                            SabiRepeatMode.all => SabiRepeatMode.one,
+                            SabiRepeatMode.one => SabiRepeatMode.off,
+                          };
+                        }),
+                      ),
+                    ]),
+              ),
+              if (isNative) ...[
+                Row(children: [
+                  const Icon(Icons.volume_down, size: 20),
+                  Expanded(
+                    child: Slider(
+                      value: player.volume,
+                      activeColor: kAccent2,
+                      onChanged: (v) => player.setVolume(v),
+                    ),
+                  ),
+                  const Icon(Icons.volume_up, size: 20),
+                  const SizedBox(width: 8),
+                  PopupMenuButton<double>(
+                    initialValue: player.speed,
+                    onSelected: (v) => player.setSpeed(v),
+                    itemBuilder: (_) => [
+                      for (final s in [0.5, 0.75, 1.0, 1.25, 1.5, 2.0])
+                        PopupMenuItem(value: s, child: Text('${s}x speed')),
+                    ],
+                    child: Chip(label: Text('${player.speed}x')),
+                  ),
+                  const SizedBox(width: 8),
+                  ValueListenableBuilder<Duration?>(
+                    valueListenable: player.sleepRemaining,
+                    builder: (context, left, _) => ActionChip(
+                      avatar: Icon(Icons.bedtime,
+                          size: 16,
+                          color: (left != null || player.sleepAtTrackEnd)
+                              ? kAccent
+                              : null),
+                      label: Text(left != null
+                          ? 'Sleep ${left.inMinutes}:${(left.inSeconds % 60).toString().padLeft(2, '0')}'
+                          : player.sleepAtTrackEnd
+                              ? 'Sleep: track end'
+                              : 'Sleep'),
+                      onPressed: () => _sleepSheet(context),
+                    ),
+                  ),
+                ]),
+              ] else
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Text(
+                    'Official YouTube embedded player — full song, ads may show. Background play/downloads are not available for YouTube tracks.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.grey.shade500, fontSize: 11),
+                  ),
+                ),
+              if (!isNative)
+                Padding(
+                  padding: const EdgeInsets.only(top: 14),
+                  child: ValueListenableBuilder<Duration?>(
+                    valueListenable: player.sleepRemaining,
+                    builder: (context, left, _) => ActionChip(
+                      avatar: Icon(Icons.bedtime,
+                          size: 16,
+                          color: (left != null || player.sleepAtTrackEnd)
+                              ? kAccent
+                              : null),
+                      label: Text(left != null
+                          ? 'Sleep timer ${left.inMinutes}:${(left.inSeconds % 60).toString().padLeft(2, '0')}'
+                          : player.sleepAtTrackEnd
+                              ? 'Sleep: end of track'
+                              : 'Sleep timer'),
+                      onPressed: () => _sleepSheet(context),
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 20),
+              _detailsCard(context, t),
+              const SizedBox(height: 28),
+            ]),
+          ),
+        ),
+      ]),
+    );
+  }
+
+  void _sleepSheet(BuildContext context) {
+    var customMins = 20.0;
+    var stop = player.sleepStop;
+    showModalBottomSheet(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => Padding(
+          padding: const EdgeInsets.fromLTRB(24, 4, 24, 32),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Text('Sleep timer',
+                style: TextStyle(
+                    fontFamily: 'Roboto', fontSize: 20, fontWeight: FontWeight.w900)),
+            const SizedBox(height: 6),
+            ValueListenableBuilder<Duration?>(
+              valueListenable: player.sleepRemaining,
+              builder: (context, left, _) => Text(
+                left != null
+                    ? 'Music ${stop ? 'stops' : 'pauses'} in ${left.inMinutes}:${(left.inSeconds % 60).toString().padLeft(2, '0')} — volume fades in the last minute'
+                    : player.sleepAtTrackEnd
+                        ? 'Music ${stop ? 'stops' : 'pauses'} at the end of this track'
+                        : 'Fade out and ${stop ? 'stop' : 'pause'} when the timer ends',
+                style: TextStyle(color: Colors.grey.shade500),
+                textAlign: TextAlign.center,
+              ),
+            ),
+            const SizedBox(height: 18),
+            Wrap(spacing: 10, runSpacing: 10, alignment: WrapAlignment.center, children: [
+              for (final m in [5, 10, 15, 30, 45, 60])
+                ActionChip(
+                  label: Text('$m min'),
+                  onPressed: () {
+                    player.setSleepTimer(Duration(minutes: m), stop: stop);
+                    Navigator.pop(ctx);
+                    toast(context, 'Sleep timer: $m minutes');
+                  },
+                ),
+              ActionChip(
+                avatar: const Icon(Icons.skip_next, size: 18),
+                label: const Text('End of track'),
+                onPressed: () {
+                  player.setSleepTimer(null, atTrackEnd: true, stop: stop);
+                  Navigator.pop(ctx);
+                  toast(context, 'Will ${stop ? 'stop' : 'pause'} at end of track');
+                },
+              ),
+            ]),
+            const SizedBox(height: 18),
+            Row(children: [
+              const Text('Custom'),
+              Expanded(
+                child: Slider(
+                  value: customMins,
+                  min: 1,
+                  max: 120,
+                  divisions: 119,
+                  label: '${customMins.round()} min',
+                  onChanged: (v) => setLocal(() => customMins = v),
+                ),
+              ),
+              Text('${customMins.round()} min'),
+              const SizedBox(width: 8),
+              FilledButton(
+                onPressed: () {
+                  player.setSleepTimer(Duration(minutes: customMins.round()), stop: stop);
+                  Navigator.pop(ctx);
+                  toast(context, 'Sleep timer: ${customMins.round()} minutes');
+                },
+                child: const Text('Set'),
+              ),
+            ]),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Stop playback (instead of pause)'),
+              value: stop,
+              onChanged: (v) => setLocal(() => stop = v),
+            ),
+            if (player.sleepEndsAt != null || player.sleepAtTrackEnd)
+              Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+                if (player.sleepEndsAt != null)
+                  FilledButton.tonalIcon(
+                    icon: const Icon(Icons.add),
+                    label: const Text('Extend +10 min'),
+                    onPressed: () {
+                      player.extendSleepTimer();
+                      Navigator.pop(ctx);
+                      toast(context, 'Sleep timer extended by 10 minutes');
+                    },
+                  ),
+                FilledButton.tonalIcon(
+                  icon: const Icon(Icons.close),
+                  label: const Text('Cancel timer'),
+                  onPressed: () {
+                    player.setSleepTimer(null);
+                    Navigator.pop(ctx);
+                    toast(context, 'Sleep timer off');
+                  },
+                ),
+              ]),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _seekBar(Duration pos, Duration dur, ValueChanged<Duration> onSeek) {
+    final maxMs = dur.inMilliseconds > 0 ? dur.inMilliseconds.toDouble() : 1.0;
+    return Column(children: [
+      Slider(
+        value: pos.inMilliseconds.clamp(0, maxMs.toInt()).toDouble(),
+        max: maxMs,
+        activeColor: kAccent,
+        onChanged: (v) => onSeek(Duration(milliseconds: v.toInt())),
+      ),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          Text(fmtDur(pos)),
+          Text(fmtDur(dur)),
+        ]),
+      ),
+    ]);
+  }
+
+  Widget _detailsCard(BuildContext context, Track t) {
+    final rows = <(String, String)>[
+      ('Artist', t.artist),
+      if (t.album.isNotEmpty) ('Album', t.album),
+      if (t.year.isNotEmpty) ('Year', t.year),
+      if (t.genre.isNotEmpty) ('Genre', t.genre),
+      if (t.isrc.isNotEmpty) ('ISRC', t.isrc),
+      if (t.durationSec > 0) ('Duration', t.durationLabel),
+      ('Source', switch (t.source) {
+        TrackSource.local => 'Downloaded / local file (offline)',
+        TrackSource.audius => 'Audius (full stream)',
+        TrackSource.jamendo => 'Jamendo (full stream)',
+        TrackSource.youtube => 'YouTube (official embed)',
+        _ => 'Catalog metadata • full song via YouTube',
+      }),
+    ];
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceContainerHigh.withValues(alpha: 0.72),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: Colors.white10),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Credits & details',
+            style: TextStyle(fontFamily: 'Roboto', fontWeight: FontWeight.w800, fontSize: 16)),
+        const SizedBox(height: 10),
+        for (final r in rows)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 3),
+            child: Row(children: [
+              SizedBox(
+                  width: 92,
+                  child: Text(r.$1, style: TextStyle(color: Colors.grey.shade500))),
+              Expanded(child: Text(r.$2, style: const TextStyle(fontWeight: FontWeight.w600))),
+            ]),
+          ),
+      ]),
+    );
+  }
+}
+
+
+class QueueScreen extends StatelessWidget {
+  final List<Track>? queue;
+  final int currentIndex;
+  final ValueChanged<int>? onJump;
+  const QueueScreen({super.key, this.queue, this.currentIndex = -1, this.onJump});
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Queue')),
+      body: ListenableBuilder(
+        listenable: player,
+        builder: (context, _) {
+          final tracks = queue ?? player.queueTracks;
+          final current = queue != null ? currentIndex : player.index;
+          if (tracks.isEmpty) {
+            return const EmptyState(
+                icon: Icons.queue_music, title: 'Queue is empty', message: 'Songs you play will appear here.');
+          }
+          return ReorderableListView.builder(
+            itemCount: tracks.length,
+            onReorder: (oldI, newI) {
+              if (queue == null) player.reorderQueue(oldI, newI);
+            },
+            itemBuilder: (context, i) {
+              final t = tracks[i];
+              return TrackTile(
+                key: ValueKey('q-${t.id}-$i'),
+                track: t,
+                onTap: () {
+                  if (onJump != null) {
+                    onJump!(i);
+                    Navigator.pop(context);
+                  } else {
+                    player.jumpTo(i);
+                  }
+                },
+                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                  if (i == current)
+                    EqBars(playing: player.playing)
+                  else if (queue == null)
+                    IconButton(
+                        icon: const Icon(Icons.close),
+                        onPressed: () => player.removeFromQueue(i)),
+                  const Icon(Icons.drag_handle, color: Colors.grey),
+                ]),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Spotify-feel synced lyrics: large bold lines over blurred artwork,
+/// current line bright + scaled, smooth centred auto-scroll, tap to seek,
+/// word highlight when enhanced LRC data exists, per-track sync offset.
+class LyricsScreen extends StatefulWidget {
+  final Track track;
+  final ValueChanged<Duration>? onSeek;
+  final Stream<Duration>? positionStream;
+  const LyricsScreen({super.key, required this.track, this.onSeek, this.positionStream});
+  @override
+  State<LyricsScreen> createState() => _LyricsScreenState();
+}
+
+class _LyricsScreenState extends State<LyricsScreen> {
+  late Future<LyricsResult> _future;
+  final _scroll = ScrollController();
+  int _lastActive = -1;
+  static const _lineHeight = 64.0;
+
+  double get _offset => store.lyricsOffsets[widget.track.id] ?? 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = lyricsService.fetch(widget.track);
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _seek(Duration d) {
+    if (widget.onSeek != null) {
+      widget.onSeek!(d);
+    } else {
+      player.seek(d);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = widget.track;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('Lyrics • ${t.title}', overflow: TextOverflow.ellipsis),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.remove),
+            tooltip: 'Lyrics earlier (-0.1s)',
+            onPressed: () async {
+              store.lyricsOffsets[t.id] = _offset - 0.1;
+              await store.saveSettings();
+              setState(() => _lastActive = -1);
+            },
+          ),
+          Center(child: Text('${_offset >= 0 ? '+' : ''}${_offset.toStringAsFixed(1)}s')),
+          IconButton(
+            icon: const Icon(Icons.add),
+            tooltip: 'Lyrics later (+0.1s)',
+            onPressed: () async {
+              store.lyricsOffsets[t.id] = _offset + 0.1;
+              await store.saveSettings();
+              setState(() => _lastActive = -1);
+            },
+          ),
+        ],
+      ),
+      body: Stack(children: [
+        if (t.artworkUrl != null)
+          Positioned.fill(
+            child: ImageFiltered(
+              imageFilter: ImageFilter.blur(sigmaX: 56, sigmaY: 56),
+              child: t.artworkUrl!.startsWith('http')
+                  ? Image.network(t.artworkUrl!, fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => const SizedBox())
+                  : Image.memory(File(t.artworkUrl!).readAsBytesSync(), fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => const SizedBox()),
+            ),
+          ),
+        Positioned.fill(
+            child: Container(
+                color: Theme.of(context).scaffoldBackgroundColor.withValues(alpha: 0.72))),
+        FutureBuilder<LyricsResult>(
+          future: _future,
+          builder: (context, snap) {
+            if (snap.connectionState == ConnectionState.waiting) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            final result = snap.data ?? const LyricsResult();
+            if (result.isEmpty) {
+              return EmptyState(
+                icon: Icons.lyrics_outlined,
+                title: 'No lyrics found',
+                message:
+                    'LRCLIB has no lyrics for "${t.title}" by ${t.artist} yet. Lyrics are shown only from real timestamped data — never guessed.',
+                actionLabel: 'Retry',
+                onAction: () => setState(() => _future = lyricsService.fetch(t)),
+              );
+            }
+            if (!result.hasSynced) {
+              final plain = result.plain!.trim();
+              final instrumental =
+                  plain.toLowerCase().contains('instrumental') && plain.length < 40;
+              return ListView(padding: const EdgeInsets.all(24), children: [
+                Chip(
+                    label: Text(instrumental
+                        ? 'Instrumental'
+                        : 'Unsynchronised lyrics • LRCLIB')),
+                const SizedBox(height: 16),
+                if (!instrumental)
+                  Text(plain,
+                      style: TextStyle(
+                          fontFamily: 'Roboto',
+                          fontSize: store.lyricsFontSize,
+                          fontWeight: FontWeight.w700,
+                          height: 1.6)),
+              ]);
+            }
+            final lines = result.synced;
+            return StreamBuilder<Duration>(
+              stream: widget.positionStream ?? player.positionStream,
+              builder: (context, posSnap) {
+                final rawPos = posSnap.data ?? player.position;
+                final pos = rawPos + Duration(milliseconds: (_offset * 1000).round());
+                final active = activeLyricIndex(lines, pos);
+                if (active != _lastActive && active >= 0 && _scroll.hasClients) {
+                  _lastActive = active;
+                  final target =
+                      (active * _lineHeight) - (MediaQuery.of(context).size.height / 3);
+                  _scroll.animateTo(target.clamp(0.0, _scroll.position.maxScrollExtent),
+                      duration: Motion.slow, curve: Motion.curve);
+                }
+                final highlight =
+                    store.lyricsHighlightAccent ? kAccent : Colors.white;
+                return ListView.builder(
+                  controller: _scroll,
+                  padding: const EdgeInsets.fromLTRB(24, 48, 24, 160),
+                  itemExtent: _lineHeight,
+                  itemCount: lines.length,
+                  itemBuilder: (context, i) {
+                    final isActive = i == active;
+                    final line = lines[i];
+                    Widget text;
+                    if (isActive && line.hasWordSync) {
+                      text = RichText(
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        text: TextSpan(children: [
+                          for (final w in line.words)
+                            TextSpan(
+                              text: '${w.word} ',
+                              style: TextStyle(
+                                fontFamily: 'Roboto',
+                                fontSize: store.lyricsFontSize + 5,
+                                fontWeight: FontWeight.w900,
+                                color: w.time <= pos
+                                    ? highlight
+                                    : Colors.white.withValues(alpha: 0.45),
+                              ),
+                            ),
+                        ]),
+                      );
+                    } else {
+                      text = AnimatedDefaultTextStyle(
+                        duration: Motion.standard,
+                        style: TextStyle(
+                          fontFamily: 'Roboto',
+                          fontSize: isActive
+                              ? store.lyricsFontSize + 5
+                              : store.lyricsFontSize,
+                          fontWeight: isActive ? FontWeight.w900 : FontWeight.w700,
+                          color: isActive
+                              ? highlight
+                              : Colors.white.withValues(alpha: i < active ? 0.32 : 0.48),
+                          height: 1.25,
+                        ),
+                        child: Text(line.text.isEmpty ? '♪' : line.text,
+                            maxLines: 2, overflow: TextOverflow.ellipsis),
+                      );
+                    }
+                    return InkWell(
+                      onTap: () => _seek(line.time -
+                          Duration(milliseconds: (_offset * 1000).round())),
+                      child: Align(alignment: Alignment.centerLeft, child: text),
+                    );
+                  },
+                );
+              },
+            );
+          },
+        ),
+      ]),
+    );
+  }
+}
+
+/// Official YouTube embedded player. The video stays visible, YouTube's own
+/// ads/controls apply, and there is no background playback or downloading.
+class YouTubeScreen extends StatefulWidget {
+  final Track track;
+  const YouTubeScreen({super.key, required this.track});
+  @override
+  State<YouTubeScreen> createState() => _YouTubeScreenState();
+}
+
+class _YouTubeScreenState extends State<YouTubeScreen> {
+  YoutubePlayerController? _controller;
+  String? _error;
+  bool _loading = true;
+  List<Track> _related = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _resolve();
+  }
+
+  Future<void> _resolve() async {
+    var videoId = widget.track.youtubeId;
+    final yt = youtubeCatalog;
+    if (videoId == null && yt != null) {
+      try {
+        final results = await yt.searchTracks('${widget.track.artist} ${widget.track.title}');
+        if (results.isNotEmpty) {
+          videoId = results.first.youtubeId;
+          _related = results.skip(1).toList();
+        }
+      } catch (e) {
+        _error = '$e';
+      }
+    }
+    if (!mounted) return;
+    if (videoId == null) {
+      setState(() {
+        _loading = false;
+        _error ??=
+            'Add your free YouTube Data API key in Settings to play full songs here, or open YouTube search in your browser.';
+      });
+      return;
+    }
+    _controller = YoutubePlayerController.fromVideoId(
+      videoId: videoId,
+      autoPlay: true,
+      params: const YoutubePlayerParams(
+        showControls: true,
+        showFullscreenButton: true,
+        enableCaption: true,
+      ),
+    );
+    setState(() => _loading = false);
+  }
+
+  @override
+  void dispose() {
+    _controller?.close();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = widget.track;
+    return Scaffold(
+      appBar: AppBar(title: const Text('YouTube • Official player')),
+      body: ListView(children: [
+        if (_loading)
+          const Padding(padding: EdgeInsets.all(48), child: Center(child: CircularProgressIndicator()))
+        else if (_controller != null)
+          YoutubePlayer(controller: _controller!, aspectRatio: 16 / 9)
+        else
+          Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(children: [
+              Artwork(url: t.artworkUrl, size: 160, radius: 20),
+              const SizedBox(height: 16),
+              Text(_error ?? '', textAlign: TextAlign.center),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                icon: const Icon(Icons.open_in_new),
+                label: const Text('Search on YouTube (browser)'),
+                onPressed: () => launchUrl(
+                  Uri.parse(
+                      'https://www.youtube.com/results?search_query=${Uri.encodeQueryComponent('${t.artist} ${t.title}')}'),
+                  mode: LaunchMode.externalApplication,
+                ),
+              ),
+            ]),
+          ),
+        Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(t.title,
+                style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+            Text(t.artist, style: TextStyle(color: Colors.grey.shade400)),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: kAccent.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Row(children: [
+                Icon(Icons.info_outline, color: kAccent),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                      'This is YouTube\'s official embedded player. YouTube ads may show. Background playback and downloads are not available for YouTube tracks — SabiPlay never blocks ads or bypasses YouTube restrictions.'),
+                ),
+              ]),
+            ),
+            const SizedBox(height: 16),
+            Row(children: [
+              FilledButton.tonalIcon(
+                icon: Icon(store.isLiked(t) ? Icons.favorite : Icons.favorite_border),
+                label: const Text('Like'),
+                onPressed: () async {
+                  await store.toggleLike(t);
+                  setState(() {});
+                },
+              ),
+              const SizedBox(width: 10),
+              FilledButton.tonalIcon(
+                icon: const Icon(Icons.playlist_add),
+                label: const Text('Add to playlist'),
+                onPressed: () => showAddToPlaylist(context, t),
+              ),
+            ]),
+          ]),
+        ),
+        if (_related.isNotEmpty) ...[
+          const SectionHeader(title: 'More on YouTube'),
+          for (final r in _related.take(10))
+            TrackTile(
+              track: r,
+              onTap: () => Navigator.pushReplacement(
+                  context, MaterialPageRoute(builder: (_) => YouTubeScreen(track: r))),
+            ),
+        ],
+        const SizedBox(height: 32),
+      ]),
+    );
+  }
+}

@@ -1,0 +1,36 @@
+# Flutter / Dart
+.dart_tool/
+.packages
+build/
+.pub-cache/
+.pub/
+coverage/
+
+# Android
+android/local.properties
+android/key.properties
+*.jks
+*.keystore
+
+# Secrets — never commit
+release/PRIVATE-keystore-backup-NEVER-LOSE/
+toolchain-dl/
+.flutter-sdk/
+.jdk/
+.android-sdk/
+
+# IDE / OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+
+# Local build machinery / caches — never commit
+.maven-local/
+.build-tools/
+.gradle/
+.flutter-plugins-dependencies
+previews/artwork/
+*.apk
+*.aab
+android/.kotlin/

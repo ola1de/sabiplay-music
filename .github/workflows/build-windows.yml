@@ -1,0 +1,81 @@
+name: Build Windows
+
+# Builds the SabiPlay Music Windows release on a real Windows runner
+# (the app cannot be compiled for Windows on Linux/macOS).
+# Produces:
+#   - SabiPlayMusic-windows.zip  (portable build, always uploaded)
+#   - SabiPlayMusic-Setup.exe    (Inno Setup installer, best-effort)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "lib/**"
+      - "windows/**"
+      - "pubspec.yaml"
+      - "pubspec.lock"
+      - "installer/**"
+      - ".github/workflows/build-windows.yml"
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter (stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Enable Windows desktop
+        run: flutter config --enable-windows-desktop
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build Windows release
+        run: flutter build windows --release
+
+      - name: Zip portable build
+        shell: pwsh
+        run: |
+          Compress-Archive -Path build/windows/x64/runner/Release/* `
+            -DestinationPath SabiPlayMusic-windows.zip -Force
+
+      - name: Upload portable zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: SabiPlayMusic-windows
+          path: SabiPlayMusic-windows.zip
+          if-no-files-found: error
+
+      # Optional installer. continue-on-error ensures the zip artifact
+      # above is still the deliverable if Inno Setup is unavailable or
+      # the script fails for any reason.
+      - name: Build Inno Setup installer (optional)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $iscc = Get-Command iscc.exe -ErrorAction SilentlyContinue
+          if (-not $iscc) {
+            choco install innosetup --no-progress -y
+          }
+          $isccPath = (Get-Command iscc.exe -ErrorAction SilentlyContinue).Source
+          if (-not $isccPath) {
+            $isccPath = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          & $isccPath installer\sabiplay.iss
+
+      - name: Upload installer (if built)
+        if: success()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: SabiPlayMusic-windows-installer
+          path: installer/Output/SabiPlayMusic-Setup.exe
+          if-no-files-found: ignore

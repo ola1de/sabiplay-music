@@ -1,0 +1,34 @@
+name: sabiplay_music
+description: "SabiPlay Music — free, ad-free (no ads inserted by the app) music player for Android and Windows. Deezer discovery previews, LRCLIB synced lyrics, YouTube official embedded player, offline local files."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  http: ^1.7.0
+  shared_preferences: ^2.5.6
+  path_provider: ^2.1.7
+  just_audio: ^0.10.6
+  audio_service: ^0.18.19
+  youtube_player_iframe: ^6.0.4
+  google_sign_in: ^7.2.0
+  file_picker: ^13.6.3
+  share_plus: ^13.3.1
+  url_launcher: ^6.3.3
+  window_manager: ^0.4.3
+  tray_manager: ^0.5.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/tray_icon.ico

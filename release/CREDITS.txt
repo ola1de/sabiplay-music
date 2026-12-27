@@ -1,0 +1,73 @@
+SabiPlay Music
+==============
+
+Built by Omotoso Omotayo Olawande — github.com/ola1de
+
+If you enjoy the app, you can buy the developer a coffee:
+BTC: bc1qylg5s8eta989ltn6ggyvrqfk0ptjztv3h5q3ty
+ETH: 0x158Fe4B4e1d0F456586fcFE4D2F1a7e64aF50185
+BNB: 0x158Fe4B4e1d0F456586fcFE4D2F1a7e64aF50185
+
+About this app
+--------------
+SabiPlay Music is a free music app. The app itself inserts no ads.
+Full catalog songs play through YouTube's official embedded player, where
+YouTube's own ads may appear; there is no background playback or
+downloading for YouTube tracks, and the app never rips audio, blocks ads,
+or bypasses restrictions. Audius songs stream in full with no key, and
+Jamendo songs stream in full with the user's own free client_id. Deezer
+is used for search, charts, artwork and metadata only — there is no
+30-second preview listening mode. Local and downloaded audio files play
+in full, offline, with background and lock-screen controls.
+
+SabiPlay Music is an independent app. It is not affiliated with, endorsed
+by, or sponsored by YouTube, Google, Deezer, Audius, Jamendo, LRCLIB,
+Apple, or MusicBrainz. YouTube and Google are trademarks of Google LLC.
+Deezer is a trademark of Deezer S.A. All other trademarks belong to
+their respective owners.
+
+Third-party services
+--------------------
+- Deezer API (https://developers.deezer.com) — music metadata, artwork,
+  search and charts, provided via Deezer's public API. Metadata only;
+  no preview playback.
+- Audius API (https://audius.org) — free full-song streams via the
+  Audius public API, no key required.
+- Jamendo API (https://devportal.jamendo.com) — full-song streams using
+  the user's own free client_id; offline downloads only for tracks
+  Jamendo marks as download-allowed.
+- LRCLIB (https://lrclib.net) — synced and plain song lyrics.
+- iTunes Search API (https://developer.apple.com/library/archive/documentation/AudioVideo/Conceptual/iTuneSearchAPI/)
+  — artwork, album, genre and year metadata enrichment.
+- MusicBrainz (https://musicbrainz.org) — recording metadata enrichment
+  (ISRC, release year), provided under MusicBrainz's open data terms.
+- YouTube embedded player and YouTube Data API v3
+  (https://developers.google.com/youtube) — full-song playback via the
+  official embedded player; exact matching, search and playlist import
+  via the Data API using the user's own API key.
+- Supabase (https://supabase.com) — optional, user-hosted library sync.
+  No SabiPlay backend exists; sync uses the user's own Supabase project.
+
+Open-source software
+--------------------
+Built with Flutter (https://flutter.dev) and the following packages,
+used under their respective open-source licences (see each package on
+pub.dev for its full licence text):
+
+- just_audio — audio playback
+- audio_service — background playback and media notifications
+- youtube_player_iframe — official YouTube embedded player wrapper
+- google_sign_in — Google sign-in
+- file_picker — picking local audio files
+- share_plus — sharing
+- shared_preferences — on-device settings storage
+- path_provider — filesystem paths
+- http — HTTP client
+- url_launcher — opening external links
+- window_manager — Windows desktop window and mini-player
+- tray_manager — Windows system tray controls
+- cupertino_icons — icon font
+
+All track names, artist names, album artwork and lyrics remain the
+property of their respective rights holders and are shown for
+identification purposes only.

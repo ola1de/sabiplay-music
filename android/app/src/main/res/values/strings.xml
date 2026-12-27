@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_now_playing_desc">Now playing — artwork, title and playback controls</string>
+    <string name="widget_shortcuts_desc">Quick shortcuts — Liked Songs, Playlists, Offline</string>
+    <string name="widget_search_desc">Search and discover full songs</string>
+</resources>

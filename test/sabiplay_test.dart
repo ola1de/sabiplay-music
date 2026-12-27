@@ -1,0 +1,115 @@
+import 'dart:math';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sabiplay_music/lyrics.dart';
+import 'package:sabiplay_music/matcher.dart';
+import 'package:sabiplay_music/models.dart';
+import 'package:sabiplay_music/queue_logic.dart';
+
+Track t(String id, String title, String artist) =>
+    Track(id: id, title: title, artist: artist);
+
+void main() {
+  group('LRC parser', () {
+    test('parses timestamps incl. fractions and sorts', () {
+      final lines = parseLrc('[00:12.50]second\n[00:03.5]first\n[01:02.456]third');
+      expect(lines.length, 3);
+      expect(lines[0].text, 'first');
+      expect(lines[0].time, const Duration(seconds: 3, milliseconds: 500));
+      expect(lines[1].time, const Duration(seconds: 12, milliseconds: 500));
+      expect(lines[2].time, const Duration(minutes: 1, seconds: 2, milliseconds: 456));
+    });
+    test('handles multiple timestamps and metadata lines', () {
+      final lines = parseLrc('[ti:Song]\n[ar:Artist]\n[00:10.00][00:20.00]chorus');
+      expect(lines.length, 2);
+      expect(lines.every((l) => l.text == 'chorus'), isTrue);
+    });
+    test('active index', () {
+      final lines = parseLrc('[00:05.00]a\n[00:10.00]b\n[00:15.00]c');
+      expect(activeLyricIndex(lines, const Duration(seconds: 2)), -1);
+      expect(activeLyricIndex(lines, const Duration(seconds: 10)), 1);
+      expect(activeLyricIndex(lines, const Duration(minutes: 3)), 2);
+    });
+  });
+
+  group('Migration matcher', () {
+    test('exact match scores high', () {
+      final s = matchScore(const ImportedItem('Essence', 'Wizkid'),
+          t('1', 'Essence', 'Wizkid'));
+      expect(s, greaterThan(0.9));
+    });
+    test('decorations are stripped', () {
+      final s = matchScore(
+          const ImportedItem('Essence (Official Video)', 'Wizkid feat. Tems'),
+          t('1', 'Essence', 'Wizkid'));
+      expect(s, greaterThan(0.7));
+    });
+    test('different song does not match', () {
+      final r = bestMatch(const ImportedItem('Essence', 'Wizkid'),
+          [t('1', 'Calm Down', 'Rema'), t('2', 'Peru', 'Fireboy DML')]);
+      expect(r.matched, isFalse);
+    });
+    test('parses CSV with header and quotes', () {
+      final items = parseImportText('title,artist\n"Song, One","Artist A"\nTwo,Artist B\n');
+      expect(items.length, 2);
+      expect(items[0].title, 'Song, One');
+      expect(items[1].artist, 'Artist B');
+    });
+    test('parses Google Takeout watch history JSON', () {
+      final items = parseImportText(
+          '[{"title":"Watched Wizkid - Essence","subtitles":[{"name":"Wizkid"}]}]');
+      expect(items.length, 1);
+      expect(items[0].title, 'Essence');
+      expect(items[0].artist, 'Wizkid');
+    });
+  });
+
+  group('Playlist ops', () {
+    test('duplicate, merge dedupes, sort, dedupe', () {
+      final a = Playlist(id: 'a', name: 'A', tracks: [t('1', 'Bravo', 'X'), t('2', 'Alpha', 'Y')]);
+      final copy = PlaylistOps.duplicate(a, 'a2');
+      expect(copy.name, 'A (copy)');
+      expect(copy.tracks.length, 2);
+      final b = Playlist(id: 'b', name: 'B', tracks: [t('2', 'Alpha', 'Y'), t('3', 'Charlie', 'Z')]);
+      expect(PlaylistOps.mergeInto(a, b), 1);
+      expect(a.tracks.length, 3);
+      PlaylistOps.sortBy(a, 'title');
+      expect(a.tracks.first.title, 'Alpha');
+      a.tracks.add(t('1', 'Bravo', 'X'));
+      expect(PlaylistOps.dedupe(a), 1);
+    });
+    test('export csv/json round trip', () {
+      final p = Playlist(id: 'p', name: 'P', tracks: [t('1', 'Song "Q"', 'Artist')]);
+      expect(p.exportCsv(), contains('"Song ""Q"""'));
+      final back = Playlist.fromJson(p.toJson());
+      expect(back.tracks.single.title, 'Song "Q"');
+    });
+  });
+
+  group('Queue logic', () {
+    test('next stops at end with repeat off', () {
+      expect(
+          QueueLogic.nextIndex(current: 2, length: 3, repeat: SabiRepeatMode.off, shuffle: false, auto: true),
+          isNull);
+    });
+    test('repeat all wraps, repeat one replays on auto', () {
+      expect(
+          QueueLogic.nextIndex(current: 2, length: 3, repeat: SabiRepeatMode.all, shuffle: false),
+          0);
+      expect(
+          QueueLogic.nextIndex(current: 1, length: 3, repeat: SabiRepeatMode.one, shuffle: false, auto: true),
+          1);
+    });
+    test('shuffle never repeats current', () {
+      for (var seed = 0; seed < 50; seed++) {
+        final n = QueueLogic.nextIndex(
+            current: 1, length: 5, repeat: SabiRepeatMode.off, shuffle: true, random: Random(seed));
+        expect(n, isNot(1));
+        expect(n, inInclusiveRange(0, 4));
+      }
+    });
+    test('previous wraps only with repeat all', () {
+      expect(QueueLogic.previousIndex(current: 0, length: 3, repeat: SabiRepeatMode.off), 0);
+      expect(QueueLogic.previousIndex(current: 0, length: 3, repeat: SabiRepeatMode.all), 2);
+    });
+  });
+}
