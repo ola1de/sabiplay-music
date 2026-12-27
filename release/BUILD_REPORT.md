@@ -262,3 +262,35 @@ mode without login.
   - SabiPlayMusic-Windows-v1.0.1.zip — 13,394,582 bytes — SHA-256
     54007962ec43442c111b7f36b3823b453f9d7e5ce6f5e5c7633fffb762525f7f
 - Not on-device verified by Muse; Galaxy A56 re-test required.
+
+## v1.0.2 (2026-12-28) — urgent fixes after user verdict "Worst" on v1.0.1
+- Google sign-in fixed: Web OAuth client ID embedded as serverClientId
+  (public identifier, lib/auth_config.dart); friendly error messages only,
+  raw exceptions never shown; dark premium toast styling.
+- Player header: short source label ("YouTube" / "Audius • ad-free" /
+  album), no truncation.
+- Song/Video toggle (YouTube Music style): Song view = artwork only, no
+  video card; Video view = official embed visible while playing; main
+  play in Song view switches to Video; switching back pauses (never
+  hidden playback); queue advance from Video view stays in Video.
+- Profile recap compact 3-column stats, no empty brown blocks.
+- Audius deepened: genre shelves (Home chips + Explore), trending
+  playlists, verified-artist badges, streamable/opt-out filter.
+- Jamendo: attribution + licence in player details, client_id helper
+  text (free, non-commercial tier noted).
+- Internet Archive: CC/public-domain licence-filtered results only.
+- Audiomack provider slot (inert until Audiomack grants consumer keys).
+- Tests 29/29 passed; analyze info-level only.
+- CI: Android run 52185252580 success, Windows run 52185252509 success
+  (commit 4c2fbf3). APK re-signed locally with release keystore,
+  signer CN=Omotoso Omotayo Olawande, SHA-1
+  08:83:34:64:A0:ED:32:44:FB:4F:81:4F:24:89:FE:C6:95:99:C7:B7,
+  package ng.olawande.sabiplay, versionName 1.0.2, versionCode 3.
+  - SabiPlayMusic-v1.0.2.apk — 65,597,103 bytes — SHA-256
+    306a61970fc49709df62887c20469da127325469c41ae9e5624a3e06cc85c30f
+  - SabiPlayMusic-Windows-Setup-v1.0.2.exe — 11,384,750 bytes — SHA-256
+    900365d81dc506b7201a0bb50f525ba214a8123bfd491f4f085941af30d325a7
+  - SabiPlayMusic-Windows-v1.0.2.zip — 13,409,909 bytes — SHA-256
+    d2fc1e514de0184e5ebf45aaa7a3f1cced1098ed99e85dd8ee84dfd2e76acd8b
+- Not on-device verified; Galaxy A56 re-test is the verdict step
+  (Google sign-in first).
