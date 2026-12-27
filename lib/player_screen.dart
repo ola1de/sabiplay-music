@@ -45,6 +45,8 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
   String? _ytError;
   bool _needsKey = false;
   Track? _enriched;
+  String? _videoId;
+  bool _videoRevealed = false;
 
   Track get track => _enriched ?? _queue[_index];
   bool get isNative => track.playableUri != null;
@@ -78,7 +80,17 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
       _ytSub?.cancel();
       _yt?.close();
       _yt = null;
+      _videoId = null;
+      _videoRevealed = false;
       await player.playTracks(_queue, _index);
+      if (mounted) setState(() {});
+      return;
+    }
+    // Prefer ad-free direct audio before any YouTube fallback.
+    final adFree = await findAdFreeMatch(t);
+    if (adFree != null && mounted && _queue[_index].id == t.id) {
+      setState(() => _enriched = adFree);
+      await player.playTracks([adFree], 0);
       if (mounted) setState(() {});
       return;
     }
@@ -92,6 +104,8 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
       _resolving = true;
       _ytError = null;
       _needsKey = false;
+      _videoRevealed = false;
+      _videoId = null;
     });
     var videoId = track.youtubeId ?? t.youtubeId;
     final yt = youtubeCatalog;
@@ -112,13 +126,18 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
     _yt?.close();
     _yt = null;
     _ytPlaying = false;
-    if (videoId == null) {
-      // No API key / no match yet: NEVER mount the webview (that was the
-      // blank white "browser shell" box). Show artwork + setup card only.
-      setState(() {
-        _resolving = false;
-        _needsKey = true;
-      });
+    setState(() {
+      _resolving = false;
+      _videoId = videoId;
+      _needsKey = videoId == null;
+    });
+  }
+
+  Future<void> _revealVideo() async {
+    final videoId = _videoId;
+    if (videoId == null) return;
+    if (_yt != null) {
+      await _yt!.playVideo();
       return;
     }
     _yt = YoutubePlayerController(
@@ -136,8 +155,8 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
       if (playing != _ytPlaying) setState(() => _ytPlaying = playing);
       if (v.playerState == PlayerState.ended) _next(auto: true);
     });
-    setState(() => _resolving = false);
-    await Future.delayed(const Duration(milliseconds: 350));
+    setState(() => _videoRevealed = true);
+    await Future.delayed(const Duration(milliseconds: 250));
     if (!mounted || _yt == null) return;
     await _yt!.loadVideoById(videoId: videoId);
   }
@@ -189,14 +208,8 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
     };
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          isNative
-              ? (t.isLocal
-                  ? 'Offline • Downloaded'
-                  : 'Full song • ${t.source.name}')
-              : 'Full song • YouTube',
-          style: const TextStyle(fontSize: 15, fontFamily: 'Roboto'),
-        ),
+        title: Text(sourceLabel(t),
+            style: const TextStyle(fontSize: 14, fontFamily: 'Roboto')),
         actions: [
           IconButton(
             icon: const Icon(Icons.lyrics),
@@ -229,9 +242,37 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                           },
                         ))),
           ),
-          IconButton(
-              icon: const Icon(Icons.more_vert),
-              onPressed: () => showTrackMenu(context, t)),
+          PopupMenuButton<String>(
+            icon: const Icon(Icons.more_vert),
+            onSelected: (v) {
+              if (v == 'sleep') _sleepSheet(context);
+              if (v == 'details') _detailsSheet(context, t);
+              if (v == 'audio') _audioSheet(context);
+              if (v == 'track') showTrackMenu(context, t);
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                  value: 'sleep',
+                  child: ListTile(
+                      leading: Icon(Icons.bedtime),
+                      title: Text('Sleep timer'))),
+              PopupMenuItem(
+                  value: 'details',
+                  child: ListTile(
+                      leading: Icon(Icons.info_outline),
+                      title: Text('Credits & details'))),
+              PopupMenuItem(
+                  value: 'audio',
+                  child: ListTile(
+                      leading: Icon(Icons.tune),
+                      title: Text('Volume & speed'))),
+              PopupMenuItem(
+                  value: 'track',
+                  child: ListTile(
+                      leading: Icon(Icons.more_horiz),
+                      title: Text('More actions'))),
+            ],
+          ),
         ],
       ),
       body: Stack(children: [
@@ -259,9 +300,24 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 24),
             child: Column(children: [
               const SizedBox(height: 8),
-              if (isNative)
-                LayoutBuilder(builder: (context, c) {
-                  final size = c.maxWidth.clamp(200.0, 420.0);
+              GestureDetector(
+                onHorizontalDragEnd: (d) {
+                  final v = d.primaryVelocity ?? 0;
+                  if (v < -300) {
+                    HapticFeedback.lightImpact();
+                    _next();
+                  }
+                  if (v > 300) {
+                    HapticFeedback.lightImpact();
+                    _previous();
+                  }
+                },
+                onVerticalDragEnd: (d) {
+                  if ((d.primaryVelocity ?? 0) > 400)
+                    Navigator.maybePop(context);
+                },
+                child: LayoutBuilder(builder: (context, c) {
+                  final size = (c.maxWidth * 0.82).clamp(220.0, 360.0);
                   return Hero(
                     tag: 'now-playing-artwork',
                     child: Container(
@@ -284,48 +340,8 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                       ),
                     ),
                   );
-                })
-              else if (_yt != null)
-                // Actual YouTube playback only: dark, rounded, integrated
-                // into the player (no white webview flash).
-                Container(
-                  decoration: BoxDecoration(
-                    color: Colors.black,
-                    borderRadius: BorderRadius.circular(24),
-                    boxShadow: [
-                      BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.55),
-                          blurRadius: 36,
-                          offset: const Offset(0, 18)),
-                    ],
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(24),
-                    child: YoutubePlayer(controller: _yt!, aspectRatio: 16 / 9),
-                  ),
-                )
-              else
-                // Native player look while resolving / awaiting API key:
-                // big artwork, exactly like a local track.
-                LayoutBuilder(builder: (context, c) {
-                  final size = c.maxWidth.clamp(200.0, 420.0);
-                  return Hero(
-                    tag: 'now-playing-artwork',
-                    child: Container(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(radius),
-                        boxShadow: [
-                          BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.55),
-                              blurRadius: 36,
-                              offset: const Offset(0, 18)),
-                        ],
-                      ),
-                      child: Artwork(
-                          url: t.artworkUrl, size: size, radius: radius),
-                    ),
-                  );
                 }),
+              ),
               if (_resolving)
                 const Padding(
                   padding: EdgeInsets.only(top: 14),
@@ -405,18 +421,25 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                   child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(t.title,
-                            style: Theme.of(context)
-                                .textTheme
-                                .headlineSmall
-                                ?.copyWith(fontWeight: FontWeight.w800),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis),
-                        Text(
-                            '${t.artist}${t.album.isNotEmpty ? ' • ${t.album}' : ''}',
-                            style: TextStyle(color: Colors.grey.shade400),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis),
+                        GestureDetector(
+                          onTap: () => _detailsSheet(context, t),
+                          child: Text(t.title,
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .headlineSmall
+                                  ?.copyWith(fontWeight: FontWeight.w800),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis),
+                        ),
+                        GestureDetector(
+                          onTap: () => openArtistTrack?.call(context, t),
+                          onLongPress: () => openAlbumTrack?.call(context, t),
+                          child: Text(
+                              '${t.artist}${t.album.isNotEmpty ? ' • ${t.album}' : ''}',
+                              style: TextStyle(color: Colors.grey.shade400),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis),
+                        ),
                       ]),
                 ),
                 ListenableBuilder(
@@ -487,6 +510,8 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                             player.playing ? player.pause() : player.play();
                           } else if (_yt != null) {
                             _ytPlaying ? _yt?.pauseVideo() : _yt?.playVideo();
+                          } else if (_videoId != null) {
+                            _revealVideo();
                           } else if (_needsKey) {
                             toast(context,
                                 'Sign in with Google to play full songs — guest songs still play');
@@ -513,81 +538,136 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                       ),
                     ]),
               ),
-              if (isNative) ...[
-                Row(children: [
-                  const Icon(Icons.volume_down, size: 20),
-                  Expanded(
-                    child: Slider(
-                      value: player.volume,
-                      activeColor: kAccent2,
-                      onChanged: (v) => player.setVolume(v),
-                    ),
-                  ),
-                  const Icon(Icons.volume_up, size: 20),
-                  const SizedBox(width: 8),
-                  PopupMenuButton<double>(
-                    initialValue: player.speed,
-                    onSelected: (v) => player.setSpeed(v),
-                    itemBuilder: (_) => [
-                      for (final s in [0.5, 0.75, 1.0, 1.25, 1.5, 2.0])
-                        PopupMenuItem(value: s, child: Text('${s}x speed')),
-                    ],
-                    child: Chip(label: Text('${player.speed}x')),
-                  ),
-                  const SizedBox(width: 8),
-                  ValueListenableBuilder<Duration?>(
-                    valueListenable: player.sleepRemaining,
-                    builder: (context, left, _) => ActionChip(
-                      avatar: Icon(Icons.bedtime,
-                          size: 16,
-                          color: (left != null || player.sleepAtTrackEnd)
-                              ? kAccent
-                              : null),
-                      label: Text(left != null
-                          ? 'Sleep ${left.inMinutes}:${(left.inSeconds % 60).toString().padLeft(2, '0')}'
-                          : player.sleepAtTrackEnd
-                              ? 'Sleep: track end'
-                              : 'Sleep'),
-                      onPressed: () => _sleepSheet(context),
-                    ),
-                  ),
-                ]),
-              ] else
-                Padding(
-                  padding: const EdgeInsets.only(top: 10),
-                  child: Text(
-                    'Official YouTube embedded player — full song, ads may show. Background play/downloads are not available for YouTube tracks.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.grey.shade500, fontSize: 11),
-                  ),
-                ),
-              if (!isNative)
-                Padding(
-                  padding: const EdgeInsets.only(top: 14),
-                  child: ValueListenableBuilder<Duration?>(
-                    valueListenable: player.sleepRemaining,
-                    builder: (context, left, _) => ActionChip(
-                      avatar: Icon(Icons.bedtime,
-                          size: 16,
-                          color: (left != null || player.sleepAtTrackEnd)
-                              ? kAccent
-                              : null),
-                      label: Text(left != null
-                          ? 'Sleep timer ${left.inMinutes}:${(left.inSeconds % 60).toString().padLeft(2, '0')}'
-                          : player.sleepAtTrackEnd
-                              ? 'Sleep: end of track'
-                              : 'Sleep timer'),
-                      onPressed: () => _sleepSheet(context),
-                    ),
-                  ),
-                ),
-              const SizedBox(height: 20),
-              _detailsCard(context, t),
+              if (!isNative && _videoId != null) ...[
+                const SizedBox(height: 18),
+                _videoCard(context, t),
+              ],
               const SizedBox(height: 28),
             ]),
           ),
         ),
       ]),
+    );
+  }
+
+  Widget _videoCard(BuildContext context, Track t) {
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Padding(
+            padding: EdgeInsets.only(left: 4, bottom: 8),
+            child: Text('Video • YouTube • ads may show',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+          ),
+          Container(
+            decoration: BoxDecoration(
+              color: Colors.black,
+              borderRadius: BorderRadius.circular(20),
+              boxShadow: [
+                BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.45),
+                    blurRadius: 24,
+                    offset: const Offset(0, 12)),
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(20),
+              child: _videoRevealed && _yt != null
+                  ? YoutubePlayer(controller: _yt!, aspectRatio: 16 / 9)
+                  : AspectRatio(
+                      aspectRatio: 16 / 9,
+                      child: InkWell(
+                        onTap: _revealVideo,
+                        child: Stack(fit: StackFit.expand, children: [
+                          Image.network(
+                            'https://i.ytimg.com/vi/$_videoId/hqdefault.jpg',
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) => Artwork(
+                                url: t.artworkUrl, size: 420, radius: 0),
+                          ),
+                          Container(
+                              color: Colors.black.withValues(alpha: 0.28)),
+                          const Center(
+                            child: CircleAvatar(
+                              radius: 28,
+                              backgroundColor: Colors.black54,
+                              child: Icon(Icons.play_arrow,
+                                  color: Colors.white, size: 34),
+                            ),
+                          ),
+                        ]),
+                      ),
+                    ),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  void _detailsSheet(BuildContext context, Track t) {
+    showModalBottomSheet(
+      context: context,
+      showDragHandle: true,
+      builder: (_) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 4, 24, 28),
+          child: _detailsCard(context, t),
+        ),
+      ),
+    );
+  }
+
+  void _audioSheet(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 4, 24, 28),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Text('Volume & speed',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
+              const SizedBox(height: 16),
+              Row(children: [
+                const Icon(Icons.volume_down),
+                Expanded(
+                  child: Slider(
+                    value: player.volume,
+                    onChanged: isNative
+                        ? (v) {
+                            player.setVolume(v);
+                            setLocal(() {});
+                          }
+                        : null,
+                  ),
+                ),
+                const Icon(Icons.volume_up),
+              ]),
+              Wrap(spacing: 8, children: [
+                for (final sp in [0.5, 0.75, 1.0, 1.25, 1.5, 2.0])
+                  ChoiceChip(
+                    label: Text('${sp}x'),
+                    selected: player.speed == sp,
+                    onSelected: isNative
+                        ? (_) {
+                            player.setSpeed(sp);
+                            setLocal(() {});
+                          }
+                        : null,
+                  ),
+              ]),
+              if (!isNative)
+                const Padding(
+                  padding: EdgeInsets.only(top: 12),
+                  child: Text('Volume and speed apply to direct-audio songs.'),
+                ),
+            ]),
+          ),
+        ),
+      ),
     );
   }
 
@@ -738,8 +818,9 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
           TrackSource.local => 'Downloaded / local file (offline)',
           TrackSource.audius => 'Audius (full stream)',
           TrackSource.jamendo => 'Jamendo (full stream)',
-          TrackSource.youtube => 'YouTube (official embed)',
-          _ => 'Catalog metadata • full song via YouTube',
+          TrackSource.archive => 'Internet Archive (full stream)',
+          TrackSource.youtube => 'YouTube • ads may show',
+          _ => sourceLabel(t),
         }
       ),
     ];
@@ -807,7 +888,7 @@ class QueueScreen extends StatelessWidget {
             },
             itemBuilder: (context, i) {
               final t = tracks[i];
-              return TrackTile(
+              final tile = TrackTile(
                 key: ValueKey('q-${t.id}-$i'),
                 track: t,
                 onTap: () {
@@ -827,6 +908,23 @@ class QueueScreen extends StatelessWidget {
                         onPressed: () => player.removeFromQueue(i)),
                   const Icon(Icons.drag_handle, color: Colors.grey),
                 ]),
+              );
+              if (queue != null || i == current) return tile;
+              return Dismissible(
+                key: ValueKey('dismiss-q-${t.id}-$i'),
+                direction: DismissDirection.endToStart,
+                background: Container(
+                  color: Colors.red.shade700,
+                  alignment: Alignment.centerRight,
+                  padding: const EdgeInsets.only(right: 20),
+                  child: const Icon(Icons.delete, color: Colors.white),
+                ),
+                onDismissed: (_) {
+                  player.removeFromQueue(i);
+                  toastUndo(context, 'Removed from queue',
+                      () => player.addToQueue(t));
+                },
+                child: tile,
               );
             },
           );

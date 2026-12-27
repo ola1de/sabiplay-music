@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -30,6 +31,7 @@ class SabiPlayer extends BaseAudioHandler with ChangeNotifier {
   bool sleepStop = false; // true = stop playback, false = pause
   double _preSleepVolume = 1.0;
   final ValueNotifier<Duration?> sleepRemaining = ValueNotifier(null);
+
   /// Set by the player screen when a YouTube embed is active so the sleep
   /// timer can pause the embed too.
   Future<void> Function()? onSleepExpire;
@@ -49,6 +51,32 @@ class SabiPlayer extends BaseAudioHandler with ChangeNotifier {
       }
     });
     _player.positionStream.listen((_) => _broadcast());
+    restoreQueue();
+  }
+
+  Future<void> _persistQueue() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('persistent_queue',
+          jsonEncode(queueTracks.map((t) => t.toJson()).toList()));
+      await prefs.setInt('persistent_queue_index', index);
+    } catch (_) {}
+  }
+
+  Future<void> restoreQueue() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('persistent_queue');
+      if (raw == null || queueTracks.isNotEmpty) return;
+      queueTracks = (jsonDecode(raw) as List)
+          .map((e) => Track.fromJson((e as Map).cast<String, dynamic>()))
+          .where((t) => t.playableUri != null)
+          .toList();
+      index = (prefs.getInt('persistent_queue_index') ?? 0)
+          .clamp(0, queueTracks.isEmpty ? 0 : queueTracks.length - 1);
+      _syncQueueSubject();
+      notifyListeners();
+    } catch (_) {}
   }
 
   String _lastWidgetKey = '';
@@ -61,7 +89,8 @@ class SabiPlayer extends BaseAudioHandler with ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('widget_title', t?.title ?? 'SabiPlay Music');
-      await prefs.setString('widget_artist', t?.artist ?? 'Tap to play full songs');
+      await prefs.setString(
+          'widget_artist', t?.artist ?? 'Tap to play full songs');
       await prefs.setString('widget_artwork', t?.artworkUrl ?? '');
       await prefs.setBool('widget_playing', _player.playing);
       const channel = MethodChannel('ng.olawande.sabiplay/widgets');
@@ -83,7 +112,8 @@ class SabiPlayer extends BaseAudioHandler with ChangeNotifier {
         .toList());
   }
 
-  Track? get current => (index >= 0 && index < queueTracks.length) ? queueTracks[index] : null;
+  Track? get current =>
+      (index >= 0 && index < queueTracks.length) ? queueTracks[index] : null;
   bool get playing => _player.playing;
   Stream<Duration> get positionStream => _player.positionStream;
   Stream<Duration?> get durationStream => _player.durationStream;
@@ -100,6 +130,7 @@ class SabiPlayer extends BaseAudioHandler with ChangeNotifier {
     index = playable.indexWhere((t) => t.id == start.id);
     if (index < 0) index = 0;
     _syncQueueSubject();
+    await _persistQueue();
     await _loadCurrent();
   }
 
@@ -144,18 +175,24 @@ class SabiPlayer extends BaseAudioHandler with ChangeNotifier {
         bytes = await File(t.artworkUrl!).readAsBytes();
       }
       if (bytes == null) return;
-      final codec = await ui.instantiateImageCodec(
-          Uint8List.fromList(bytes), targetWidth: 16, targetHeight: 16);
+      final codec = await ui.instantiateImageCodec(Uint8List.fromList(bytes),
+          targetWidth: 16, targetHeight: 16);
       final frame = await codec.getNextFrame();
-      final data = await frame.image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      final data =
+          await frame.image.toByteData(format: ui.ImageByteFormat.rawRgba);
       if (data == null) return;
       var r = 0, g = 0, b = 0, n = 0;
       for (var i = 0; i < data.lengthInBytes; i += 4) {
-        final pr = data.getUint8(i), pg = data.getUint8(i + 1), pb = data.getUint8(i + 2);
+        final pr = data.getUint8(i),
+            pg = data.getUint8(i + 1),
+            pb = data.getUint8(i + 2);
         final mx = [pr, pg, pb].reduce((a, b) => a > b ? a : b);
         final mn = [pr, pg, pb].reduce((a, b) => a < b ? a : b);
         if (mx - mn < 40 || mx < 60) continue; // saturated, visible pixels only
-        r += pr; g += pg; b += pb; n++;
+        r += pr;
+        g += pg;
+        b += pb;
+        n++;
       }
       if (n == 0) return;
       store.dynamicAccentValue =
@@ -192,10 +229,23 @@ class SabiPlayer extends BaseAudioHandler with ChangeNotifier {
   @override
   Future<void> skipToPrevious() => previous();
 
+  Future<void> dismiss() async {
+    await _player.stop();
+    queueTracks = [];
+    index = -1;
+    _syncQueueSubject();
+    await _persistQueue();
+    notifyListeners();
+  }
+
   Future<void> next({bool auto = false}) async {
     if (queueTracks.isEmpty) return;
     final n = QueueLogic.nextIndex(
-        current: index, length: queueTracks.length, repeat: repeat, shuffle: shuffle, auto: auto);
+        current: index,
+        length: queueTracks.length,
+        repeat: repeat,
+        shuffle: shuffle,
+        auto: auto);
     if (n == null) {
       await _player.pause();
       await _player.seek(Duration.zero);
@@ -216,7 +266,8 @@ class SabiPlayer extends BaseAudioHandler with ChangeNotifier {
       await _player.seek(Duration.zero);
       return;
     }
-    final p = QueueLogic.previousIndex(current: index, length: queueTracks.length, repeat: repeat);
+    final p = QueueLogic.previousIndex(
+        current: index, length: queueTracks.length, repeat: repeat);
     if (p == null) return;
     index = p;
     await _loadCurrent();
@@ -254,6 +305,7 @@ class SabiPlayer extends BaseAudioHandler with ChangeNotifier {
   void addToQueue(Track t) {
     if (t.playableUri == null) return;
     queueTracks.add(t);
+    _persistQueue();
     _syncQueueSubject();
     notifyListeners();
   }
@@ -261,6 +313,7 @@ class SabiPlayer extends BaseAudioHandler with ChangeNotifier {
   void playNext(Track t) {
     if (t.playableUri == null) return;
     queueTracks.insert(index + 1, t);
+    _persistQueue();
     _syncQueueSubject();
     notifyListeners();
   }
@@ -289,7 +342,8 @@ class SabiPlayer extends BaseAudioHandler with ChangeNotifier {
   /// Sleep timer: presets/custom duration or end-of-current-track.
   /// Direct audio fades out gently over the final minute; a YouTube embed
   /// (via [onSleepExpire]) pauses at expiry. [stop] stops instead of pausing.
-  void setSleepTimer(Duration? d, {bool atTrackEnd = false, bool stop = false}) {
+  void setSleepTimer(Duration? d,
+      {bool atTrackEnd = false, bool stop = false}) {
     _sleepTimer?.cancel();
     _sleepTicker?.cancel();
     sleepAtTrackEnd = atTrackEnd;
@@ -315,7 +369,8 @@ class SabiPlayer extends BaseAudioHandler with ChangeNotifier {
       sleepRemaining.value = left.isNegative ? Duration.zero : left;
       // Gentle fade-out over the final 60 seconds (direct audio).
       if (left.inSeconds <= 60 && left.inSeconds >= 0) {
-        _player.setVolume(_preSleepVolume * (left.inSeconds / 60).clamp(0.0, 1.0));
+        _player
+            .setVolume(_preSleepVolume * (left.inSeconds / 60).clamp(0.0, 1.0));
       }
     });
     sleepRemaining.value = d;
@@ -408,7 +463,8 @@ class SabiPlayer extends BaseAudioHandler with ChangeNotifier {
   }
 
   @override
-  Future<void> playFromMediaId(String mediaId, [Map<String, dynamic>? extras]) async {
+  Future<void> playFromMediaId(String mediaId,
+      [Map<String, dynamic>? extras]) async {
     final all = <Track>[
       ...store.liked,
       ...store.localTracks,

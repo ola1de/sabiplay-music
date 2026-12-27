@@ -39,6 +39,17 @@ bool reducedMotion(BuildContext context) =>
 void Function(BuildContext, Track)? openYouTubeTrack;
 void Function(BuildContext)? openFullPlayer;
 void Function(BuildContext, List<Track>, int)? openPlayerQueue;
+void Function(BuildContext, Track)? openArtistTrack;
+void Function(BuildContext, Track)? openAlbumTrack;
+
+void toastUndo(BuildContext context, String msg, VoidCallback onUndo) {
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+    content: Text(msg),
+    behavior: SnackBarBehavior.floating,
+    duration: const Duration(seconds: 4),
+    action: SnackBarAction(label: 'Undo', onPressed: onUndo),
+  ));
+}
 
 void toast(BuildContext context, String msg) {
   ScaffoldMessenger.of(context).showSnackBar(
@@ -230,8 +241,8 @@ void showTrackMenu(BuildContext context, Track t) {
           leading: Icon(Icons.play_arrow, color: kAccent),
           title: const Text('Play full song'),
           subtitle: Text(t.hasFullAudio
-              ? 'Direct audio • background play'
-              : 'Full song via official YouTube player'),
+              ? '${sourceLabel(t)} • background play'
+              : sourceLabel(t)),
           onTap: () {
             Navigator.pop(ctx);
             openPlayerQueue?.call(context, [t], 0);
@@ -286,6 +297,24 @@ void showTrackMenu(BuildContext context, Track t) {
               toast(context, 'Downloading for offline…');
             },
           ),
+        if (t.artistId != null)
+          ListTile(
+            leading: const Icon(Icons.person),
+            title: const Text('Go to artist'),
+            onTap: () {
+              Navigator.pop(ctx);
+              openArtistTrack?.call(context, t);
+            },
+          ),
+        if (t.albumId != null)
+          ListTile(
+            leading: const Icon(Icons.album),
+            title: const Text('Go to album'),
+            onTap: () {
+              Navigator.pop(ctx);
+              openAlbumTrack?.call(context, t);
+            },
+          ),
         ListTile(
           leading: const Icon(Icons.smart_display, color: Color(0xFFFF0033)),
           title: const Text('Play full song on YouTube'),
@@ -337,7 +366,7 @@ class TrackTile extends StatelessWidget {
             ],
           ]),
           subtitle: Text(
-              '${track.artist}${track.durationLabel.isNotEmpty ? ' • ${track.durationLabel}' : ''}',
+              '${track.artist}${track.durationLabel.isNotEmpty ? ' • ${track.durationLabel}' : ''} • ${sourceLabel(track)}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis),
           trailing: trailing ??
@@ -350,6 +379,10 @@ class TrackTile extends StatelessWidget {
                       icon: const Icon(Icons.more_vert),
                       onPressed: () => showTrackMenu(context, track),
                     )),
+          onLongPress: () {
+            HapticFeedback.mediumImpact();
+            showTrackMenu(context, track);
+          },
           onTap: onTap ??
               () {
                 HapticFeedback.selectionClick();
@@ -567,6 +600,14 @@ class MiniPlayer extends StatelessWidget {
                 borderRadius: BorderRadius.circular(24),
                 child: GestureDetector(
                   // Native gesture: swipe mini-player left/right for next/prev.
+                  onVerticalDragEnd: (d) {
+                    final v = d.primaryVelocity ?? 0;
+                    if (v < -250) openFullPlayer?.call(context);
+                    if (v > 350) {
+                      HapticFeedback.mediumImpact();
+                      player.dismiss();
+                    }
+                  },
                   onHorizontalDragEnd: (d) {
                     final v = d.primaryVelocity ?? 0;
                     if (v < -250) {

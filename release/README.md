@@ -209,3 +209,9 @@ SabiPlay Music is an independent app. It is not affiliated with, endorsed
 by, or sponsored by YouTube, Google, Deezer, Audius, Jamendo, LRCLIB, Apple
 or MusicBrainz. The app inserts no ads; ads you may see inside YouTube's
 embedded player are YouTube's.
+
+
+## License
+
+SabiPlay Music is licensed under GPL-3.0. See `LICENSE` and `NOTICE` in the
+source repository for the full license and open-source pattern attribution.

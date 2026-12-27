@@ -248,6 +248,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
       body: ListView(children: [
+        const SectionHeader(title: 'Playback'),
+        ListenableBuilder(
+          listenable: store,
+          builder: (context, _) => Column(children: [
+            SwitchListTile(
+              secondary: const Icon(Icons.block),
+              title: const Text('Prefer ad-free sources'),
+              subtitle: const Text(
+                  'Downloads, Audius and Jamendo play first. YouTube is only a labelled fallback — ads may show on free accounts; YouTube Premium plays ad-free. SabiPlay itself never inserts ads.'),
+              value: store.preferAdFreeSources,
+              onChanged: (v) async {
+                store.preferAdFreeSources = v;
+                await store.saveSettings();
+                store.refresh();
+              },
+            ),
+          ]),
+        ),
         const SectionHeader(title: 'Customization'),
         ListenableBuilder(
           listenable: store,

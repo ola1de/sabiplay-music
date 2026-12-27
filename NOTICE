@@ -1,0 +1,17 @@
+SabiPlay Music — attribution
+
+Built by Omotoso Omotayo Olawande — github.com/ola1de
+Licensed under GPL-3.0 (see LICENSE).
+
+Design-pattern inspiration (reimplemented in original Flutter code; no
+playback/extraction code adopted):
+- Metrolist (GPL-3.0) — organised native UX, artwork-hero player,
+  guest-first + optional login, bottom-sheet player patterns.
+- ArchiveTune (GPL-3.0) — modern music-player organisation patterns.
+- Namida — Library sub-pages and persistent-queue patterns.
+- Spotube (AGPL-3.0) — metadata/audio source-priority architecture pattern.
+- Auxio (GPL-3.0) — decluttered library restraint.
+
+Legal lines: no InnerTube/unofficial YouTube APIs, no stream extraction,
+no ad-blocking, no YouTube background/download bypass. YouTube playback uses
+only the official visible embedded player.

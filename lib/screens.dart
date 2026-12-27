@@ -404,18 +404,22 @@ class _HomeScreenState extends State<HomeScreen> {
             if (!snap.hasData) return const SizedBox(height: 60);
             final genres =
                 snap.data!.where((g) => (g['id'] as num) != 0).toList();
-            return Padding(
+            return SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Wrap(spacing: 10, runSpacing: 10, children: [
-                for (final g in genres.take(18))
-                  ActionChip(
-                    label: Text('${g['name']}'),
-                    onPressed: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                            builder: (_) => GenreScreen(
-                                genreId: (g['id'] as num).toInt(),
-                                name: '${g['name']}'))),
+              child: Row(children: [
+                for (final g in genres.take(10))
+                  Padding(
+                    padding: const EdgeInsets.only(right: 10),
+                    child: ActionChip(
+                      label: Text('${g['name']}'),
+                      onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) => GenreScreen(
+                                  genreId: (g['id'] as num).toInt(),
+                                  name: '${g['name']}'))),
+                    ),
                   ),
               ]),
             );
@@ -444,39 +448,6 @@ class _HomeScreenState extends State<HomeScreen> {
           ]),
         ),
         _hero(context),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-          child: Wrap(spacing: 10, runSpacing: 10, children: [
-            ActionChip(
-              avatar: Icon(Icons.favorite, size: 18, color: kAccent),
-              label: const Text('Liked Songs'),
-              onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                      builder: (_) => TrackListScreen(
-                          title: 'Liked Songs', tracks: store.liked))),
-            ),
-            ActionChip(
-              avatar: Icon(Icons.download_done, size: 18, color: kAccent2),
-              label: const Text('Offline'),
-              onPressed: widget.onOpenDownloads,
-            ),
-            ActionChip(
-              avatar: const Icon(Icons.swap_horiz, size: 18),
-              label: const Text('Import my library'),
-              onPressed: widget.onOpenMigration,
-            ),
-            ActionChip(
-              avatar: const Icon(Icons.history, size: 18),
-              label: const Text('History'),
-              onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                      builder: (_) => TrackListScreen(
-                          title: 'Listening history', tracks: store.history))),
-            ),
-          ]),
-        ),
         for (final id in store.homeSections)
           if (!store.hiddenHomeSections.contains(id) && sections[id] != null)
             sections[id]!,
@@ -621,8 +592,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
                         context,
                         MaterialPageRoute(
                             builder: (_) => MoodScreen(
-                                title: moods[i].$1,
-                                query: moods[i].$2))),
+                                title: moods[i].$1, query: moods[i].$2))),
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(24),
                       child: Stack(children: [
@@ -840,6 +810,8 @@ class _SearchScreenState extends State<SearchScreen> {
                 .toList();
           case 'Audius':
             return await audius.searchTracks(_query);
+          case 'Archive':
+            return await archiveCatalog.searchTracks(_query);
           case 'Jamendo':
             final jam = jamendoCatalog;
             return jam == null ? <Track>[] : await jam.searchTracks(_query);
@@ -873,6 +845,7 @@ class _SearchScreenState extends State<SearchScreen> {
       'Playlists',
       'Local',
       'Audius',
+      'Archive',
       if (store.jamendoClientId.isNotEmpty) 'Jamendo',
       'YouTube'
     ];
@@ -1734,6 +1707,57 @@ class LibraryScreen extends StatelessWidget {
               'Sign in with Google in Settings to see your profile'),
         ),
         const Divider(height: 24),
+        SizedBox(
+          height: 86,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            children: [
+              _LibraryDoor(
+                  icon: Icons.queue_music,
+                  label: 'Playlists',
+                  onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => const LibraryPlaylistsScreen()))),
+              _LibraryDoor(
+                  icon: Icons.album,
+                  label: 'Albums',
+                  onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => const LibraryAlbumsScreen()))),
+              _LibraryDoor(
+                  icon: Icons.person,
+                  label: 'Artists',
+                  onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => const LibraryArtistsScreen()))),
+              _LibraryDoor(
+                  icon: Icons.music_note,
+                  label: 'Songs',
+                  onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => TrackListScreen(
+                              title: 'Songs', tracks: _librarySongs())))),
+              _LibraryDoor(
+                  icon: Icons.download_done,
+                  label: 'Downloads',
+                  onTap: onOpenDownloads),
+              _LibraryDoor(
+                  icon: Icons.history,
+                  label: 'History',
+                  onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => TrackListScreen(
+                              title: 'History', tracks: store.history)))),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
         ListTile(
           leading: Container(
             width: 52,
@@ -1831,6 +1855,150 @@ class LibraryScreen extends StatelessWidget {
             ),
         const SizedBox(height: 110),
       ]),
+    );
+  }
+}
+
+List<Track> _librarySongs() {
+  final byId = <String, Track>{};
+  for (final t in [
+    ...store.localTracks,
+    ...store.liked,
+    ...store.history,
+    for (final p in store.playlists) ...p.tracks
+  ]) {
+    byId[t.id] = t;
+  }
+  return byId.values.toList()
+    ..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+}
+
+class _LibraryDoor extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  const _LibraryDoor(
+      {required this.icon, required this.label, required this.onTap});
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(right: 10),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(20),
+          child: Container(
+            width: 82,
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.surfaceContainerHigh,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child:
+                Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Icon(icon, color: kAccent),
+              const SizedBox(height: 7),
+              Text(label,
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w700, fontSize: 12)),
+            ]),
+          ),
+        ),
+      );
+}
+
+class LibraryPlaylistsScreen extends StatelessWidget {
+  const LibraryPlaylistsScreen({super.key});
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Playlists')),
+        body: ListenableBuilder(
+          listenable: store,
+          builder: (context, _) => store.playlists.isEmpty
+              ? const EmptyState(
+                  icon: Icons.queue_music,
+                  title: 'No playlists yet',
+                  message: 'Create one from your Library.')
+              : ListView(children: [
+                  for (final p in store.playlists)
+                    ListTile(
+                      leading: Artwork(
+                          url: p.cover, size: 52, icon: Icons.queue_music),
+                      title: Text(p.name,
+                          style: const TextStyle(fontWeight: FontWeight.w700)),
+                      subtitle: Text('${p.tracks.length} songs'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => pushUserPlaylist(context, p),
+                    ),
+                ]),
+        ),
+      );
+}
+
+class LibraryAlbumsScreen extends StatelessWidget {
+  const LibraryAlbumsScreen({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final albums = [...store.savedAlbums]
+      ..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+    return Scaffold(
+      appBar: AppBar(title: const Text('Albums')),
+      body: albums.isEmpty
+          ? const EmptyState(
+              icon: Icons.album,
+              title: 'No saved albums',
+              message: 'Save an album and it will live here.')
+          : ListView(children: [
+              for (final a in albums)
+                ListTile(
+                  leading:
+                      Artwork(url: a.artworkUrl, size: 52, icon: Icons.album),
+                  title: Text(a.title,
+                      style: const TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: Text(a.artist),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => pushAlbum(context, a),
+                ),
+            ]),
+    );
+  }
+}
+
+class LibraryArtistsScreen extends StatelessWidget {
+  const LibraryArtistsScreen({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final counts = <String, int>{};
+    for (final t in _librarySongs()) {
+      if (t.artist.isNotEmpty) counts[t.artist] = (counts[t.artist] ?? 0) + 1;
+    }
+    final artists = counts.keys.toList()..sort();
+    return Scaffold(
+      appBar: AppBar(title: const Text('Artists')),
+      body: artists.isEmpty
+          ? const EmptyState(
+              icon: Icons.person,
+              title: 'No artists yet',
+              message: 'Play or save songs and artists will appear here.')
+          : ListView(children: [
+              for (final name in artists)
+                ListTile(
+                  leading: CircleAvatar(
+                      backgroundColor: kAccent,
+                      child: Text(name.characters.first.toUpperCase(),
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w900))),
+                  title: Text(name,
+                      style: const TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: Text('${counts[name]} song(s) in your library'),
+                  onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => TrackListScreen(
+                              title: name,
+                              tracks: _librarySongs()
+                                  .where((t) => t.artist == name)
+                                  .toList()))),
+                ),
+            ]),
     );
   }
 }

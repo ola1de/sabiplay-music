@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 /// Core data models for SabiPlay Music.
-enum TrackSource { deezer, local, youtube, imported, audius, jamendo }
+enum TrackSource { deezer, local, youtube, imported, audius, jamendo, archive }
 
 class Track {
   final String id;

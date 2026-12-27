@@ -210,6 +210,20 @@ class _RootScreenState extends State<RootScreen> with TrayListener {
         ctx, MaterialPageRoute(builder: (_) => YouTubeScreen(track: t)));
     openFullPlayer = (ctx) => Navigator.push(
         ctx, MaterialPageRoute(builder: (_) => const FullPlayerScreen()));
+    openArtistTrack = (ctx, t) {
+      if (t.artistId != null) pushArtist(ctx, t.artistId!, t.artist, null);
+    };
+    openAlbumTrack = (ctx, t) {
+      if (t.albumId != null) {
+        pushAlbum(
+            ctx,
+            Album(
+                id: t.albumId!,
+                title: t.album,
+                artist: t.artist,
+                artworkUrl: t.artworkUrl));
+      }
+    };
     openPlayerQueue = (ctx, queue, index) => Navigator.push(
         ctx,
         MaterialPageRoute(

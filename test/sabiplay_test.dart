@@ -12,15 +12,18 @@ Track t(String id, String title, String artist) =>
 void main() {
   group('LRC parser', () {
     test('parses timestamps incl. fractions and sorts', () {
-      final lines = parseLrc('[00:12.50]second\n[00:03.5]first\n[01:02.456]third');
+      final lines =
+          parseLrc('[00:12.50]second\n[00:03.5]first\n[01:02.456]third');
       expect(lines.length, 3);
       expect(lines[0].text, 'first');
       expect(lines[0].time, const Duration(seconds: 3, milliseconds: 500));
       expect(lines[1].time, const Duration(seconds: 12, milliseconds: 500));
-      expect(lines[2].time, const Duration(minutes: 1, seconds: 2, milliseconds: 456));
+      expect(lines[2].time,
+          const Duration(minutes: 1, seconds: 2, milliseconds: 456));
     });
     test('handles multiple timestamps and metadata lines', () {
-      final lines = parseLrc('[ti:Song]\n[ar:Artist]\n[00:10.00][00:20.00]chorus');
+      final lines =
+          parseLrc('[ti:Song]\n[ar:Artist]\n[00:10.00][00:20.00]chorus');
       expect(lines.length, 2);
       expect(lines.every((l) => l.text == 'chorus'), isTrue);
     });
@@ -34,8 +37,8 @@ void main() {
 
   group('Migration matcher', () {
     test('exact match scores high', () {
-      final s = matchScore(const ImportedItem('Essence', 'Wizkid'),
-          t('1', 'Essence', 'Wizkid'));
+      final s = matchScore(
+          const ImportedItem('Essence', 'Wizkid'), t('1', 'Essence', 'Wizkid'));
       expect(s, greaterThan(0.9));
     });
     test('decorations are stripped', () {
@@ -50,7 +53,8 @@ void main() {
       expect(r.matched, isFalse);
     });
     test('parses CSV with header and quotes', () {
-      final items = parseImportText('title,artist\n"Song, One","Artist A"\nTwo,Artist B\n');
+      final items = parseImportText(
+          'title,artist\n"Song, One","Artist A"\nTwo,Artist B\n');
       expect(items.length, 2);
       expect(items[0].title, 'Song, One');
       expect(items[1].artist, 'Artist B');
@@ -66,11 +70,17 @@ void main() {
 
   group('Playlist ops', () {
     test('duplicate, merge dedupes, sort, dedupe', () {
-      final a = Playlist(id: 'a', name: 'A', tracks: [t('1', 'Bravo', 'X'), t('2', 'Alpha', 'Y')]);
+      final a = Playlist(
+          id: 'a',
+          name: 'A',
+          tracks: [t('1', 'Bravo', 'X'), t('2', 'Alpha', 'Y')]);
       final copy = PlaylistOps.duplicate(a, 'a2');
       expect(copy.name, 'A (copy)');
       expect(copy.tracks.length, 2);
-      final b = Playlist(id: 'b', name: 'B', tracks: [t('2', 'Alpha', 'Y'), t('3', 'Charlie', 'Z')]);
+      final b = Playlist(
+          id: 'b',
+          name: 'B',
+          tracks: [t('2', 'Alpha', 'Y'), t('3', 'Charlie', 'Z')]);
       expect(PlaylistOps.mergeInto(a, b), 1);
       expect(a.tracks.length, 3);
       PlaylistOps.sortBy(a, 'title');
@@ -79,7 +89,8 @@ void main() {
       expect(PlaylistOps.dedupe(a), 1);
     });
     test('export csv/json round trip', () {
-      final p = Playlist(id: 'p', name: 'P', tracks: [t('1', 'Song "Q"', 'Artist')]);
+      final p =
+          Playlist(id: 'p', name: 'P', tracks: [t('1', 'Song "Q"', 'Artist')]);
       expect(p.exportCsv(), contains('"Song ""Q"""'));
       final back = Playlist.fromJson(p.toJson());
       expect(back.tracks.single.title, 'Song "Q"');
@@ -89,28 +100,52 @@ void main() {
   group('Queue logic', () {
     test('next stops at end with repeat off', () {
       expect(
-          QueueLogic.nextIndex(current: 2, length: 3, repeat: SabiRepeatMode.off, shuffle: false, auto: true),
+          QueueLogic.nextIndex(
+              current: 2,
+              length: 3,
+              repeat: SabiRepeatMode.off,
+              shuffle: false,
+              auto: true),
           isNull);
     });
     test('repeat all wraps, repeat one replays on auto', () {
       expect(
-          QueueLogic.nextIndex(current: 2, length: 3, repeat: SabiRepeatMode.all, shuffle: false),
+          QueueLogic.nextIndex(
+              current: 2,
+              length: 3,
+              repeat: SabiRepeatMode.all,
+              shuffle: false),
           0);
       expect(
-          QueueLogic.nextIndex(current: 1, length: 3, repeat: SabiRepeatMode.one, shuffle: false, auto: true),
+          QueueLogic.nextIndex(
+              current: 1,
+              length: 3,
+              repeat: SabiRepeatMode.one,
+              shuffle: false,
+              auto: true),
           1);
     });
     test('shuffle never repeats current', () {
       for (var seed = 0; seed < 50; seed++) {
         final n = QueueLogic.nextIndex(
-            current: 1, length: 5, repeat: SabiRepeatMode.off, shuffle: true, random: Random(seed));
+            current: 1,
+            length: 5,
+            repeat: SabiRepeatMode.off,
+            shuffle: true,
+            random: Random(seed));
         expect(n, isNot(1));
         expect(n, inInclusiveRange(0, 4));
       }
     });
     test('previous wraps only with repeat all', () {
-      expect(QueueLogic.previousIndex(current: 0, length: 3, repeat: SabiRepeatMode.off), 0);
-      expect(QueueLogic.previousIndex(current: 0, length: 3, repeat: SabiRepeatMode.all), 2);
+      expect(
+          QueueLogic.previousIndex(
+              current: 0, length: 3, repeat: SabiRepeatMode.off),
+          0);
+      expect(
+          QueueLogic.previousIndex(
+              current: 0, length: 3, repeat: SabiRepeatMode.all),
+          2);
     });
   });
 
@@ -148,6 +183,47 @@ void main() {
     test('optional API key fallback still enables catalog', () {
       store.youtubeApiKey = 'fallback-key';
       expect(youtubeCatalog, isNotNull);
+    });
+  });
+  group('Ad-free source priority', () {
+    test('prefer ad-free defaults on and labels are honest', () {
+      expect(LibraryStore().preferAdFreeSources, isTrue);
+      expect(
+          sourceLabel(const Track(
+              id: 'y',
+              title: 'Song',
+              artist: 'A',
+              source: TrackSource.youtube)),
+          'YouTube • ads may show');
+      expect(
+          sourceLabel(const Track(
+              id: 'a',
+              title: 'Song',
+              artist: 'A',
+              source: TrackSource.audius,
+              streamUrl: 'https://example.com/a.mp3')),
+          'Audius • ad-free');
+    });
+    test('exact direct-audio match scores above threshold, wrong song does not',
+        () {
+      const wanted =
+          Track(id: 'w', title: 'Essence', artist: 'Wizkid', durationSec: 248);
+      const good = Track(
+          id: 'g',
+          title: 'Essence',
+          artist: 'Wizkid',
+          durationSec: 250,
+          source: TrackSource.audius,
+          streamUrl: 'https://example.com/a.mp3');
+      const bad = Track(
+          id: 'b',
+          title: 'Other Song',
+          artist: 'Someone Else',
+          durationSec: 120,
+          source: TrackSource.audius,
+          streamUrl: 'https://example.com/b.mp3');
+      expect(adFreeMatchScore(wanted, good), greaterThanOrEqualTo(70));
+      expect(adFreeMatchScore(wanted, bad), lessThan(70));
     });
   });
 }

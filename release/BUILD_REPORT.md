@@ -214,3 +214,36 @@ mode without login.
   sign-in + client-side API token; only needed if a backend must verify
   ID tokens (web/desktop OAuth client in same project).
 - Tests: 19/19 (incl. guest/login catalog tests). Analyze: no errors.
+
+### Declutter redesign + ad-free priority + GPL-3.0 (2026-12-27, user verdict round)
+- Player decluttered to one job: artwork hero, title/artist, seek, controls,
+  like, lyrics/queue icons. Credits & details moved to a bottom sheet (tap
+  title or overflow menu), sleep timer and volume/speed into overflow menu /
+  sheets, disclaimer paragraph removed (small source label only).
+- YouTube embed is now a compact rounded “Video • YouTube • ads may show”
+  card under the controls with a thumbnail tap-to-play overlay; the official
+  player mounts only after tap and stays visible while playing. No giant
+  embed dominating first view, no white box.
+- “Prefer ad-free sources” toggle (Settings → Playback, default ON):
+  downloads/local, Audius, Jamendo and Internet Archive direct audio are
+  matched before any YouTube fallback. Tracks are labelled before play
+  (“Audius • ad-free”, “YouTube • ads may show”). SabiPlay inserts zero ads;
+  YouTube embed ads are not blocked (Premium accounts play embed ad-free).
+- Internet Archive added as an ad-free direct source (search filter +
+  matching). Search filters now include Archive.
+- Home chip pile-up removed; genres are one horizontal row. Library gained
+  Namida-style sub-pages: Playlists / Albums / Artists / Songs / Downloads /
+  History. Persistent queue restored on relaunch.
+- UX flows: swipe artwork next/prev, swipe player down to close, mini-player
+  swipe up to expand / down to dismiss / sideways next-prev, queue swipe-to-
+  remove with Undo, drag reorder, long-press track menus everywhere,
+  go-to-artist/album from player and track menus, search-as-you-type filters.
+- Open-source patterns adopted (original Flutter reimplementation):
+  Metrolist organised native UX + guest-first, Namida Library sub-pages +
+  persistent queue, Spotube source-priority, Auxio restraint. No GPL code
+  copied; no InnerTube/extraction/ad-blocking.
+- License: GPL-3.0 adopted (LICENSE + README + NOTICE attribution).
+- Tests: 21/21 passed. Analyze: info-level only.
+- Previews re-rendered locally; artwork renders black in the golden-test
+  environment, so degraded previews were NOT committed — committed previews
+  remain the previous artwork-correct renders. On-device verdict still needed.

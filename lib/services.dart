@@ -397,6 +397,7 @@ class LibraryStore extends ChangeNotifier {
   bool lyricsHighlightAccent = true;
   int startTab = 0;
   bool wifiOnlyDownloads = false;
+  bool preferAdFreeSources = true;
   List<String> homeSections = [
     'continue',
     'mixes',
@@ -439,6 +440,7 @@ class LibraryStore extends ChangeNotifier {
     lyricsHighlightAccent = prefs.getBool('lyricsHighlightAccent') ?? true;
     startTab = prefs.getInt('startTab') ?? 0;
     wifiOnlyDownloads = prefs.getBool('wifiOnlyDownloads') ?? false;
+    preferAdFreeSources = prefs.getBool('preferAdFreeSources') ?? true;
     homeSections = prefs.getStringList('homeSections') ?? homeSections;
     hiddenHomeSections =
         (prefs.getStringList('hiddenHomeSections') ?? []).toSet();
@@ -528,6 +530,7 @@ class LibraryStore extends ChangeNotifier {
     await prefs.setBool('lyricsHighlightAccent', lyricsHighlightAccent);
     await prefs.setInt('startTab', startTab);
     await prefs.setBool('wifiOnlyDownloads', wifiOnlyDownloads);
+    await prefs.setBool('preferAdFreeSources', preferAdFreeSources);
     await prefs.setStringList('homeSections', homeSections);
     await prefs.setStringList(
         'hiddenHomeSections', hiddenHomeSections.toList());
@@ -859,10 +862,145 @@ class JamendoCatalog implements MusicCatalog {
   Future<List<RemotePlaylist>> searchPlaylists(String q) async => [];
 }
 
+/// Internet Archive: public-domain / openly licensed audio, direct streams.
+class ArchiveCatalog implements MusicCatalog {
+  @override
+  Future<List<Track>> searchTracks(String q) async {
+    final query = Uri.encodeQueryComponent('($q) AND mediatype:audio');
+    final uri = Uri.parse(
+        'https://archive.org/advancedsearch.php?q=$query&fl[]=identifier&fl[]=title&fl[]=creator&rows=8&output=json');
+    final res = await http.get(uri, headers: {
+      'User-Agent': kUserAgent
+    }).timeout(const Duration(seconds: 20));
+    if (res.statusCode != 200) return [];
+    final docs = ((jsonDecode(res.body)['response']?['docs'] as List?) ?? []);
+    final tracks = await Future.wait(docs.map((d) async {
+      final j = (d as Map).cast<String, dynamic>();
+      final id = '${j['identifier']}';
+      try {
+        final meta = await http
+            .get(Uri.parse('https://archive.org/metadata/$id'), headers: {
+          'User-Agent': kUserAgent
+        }).timeout(const Duration(seconds: 15));
+        if (meta.statusCode != 200) return null;
+        final files = ((jsonDecode(meta.body)['files'] as List?) ?? []);
+        for (final f in files) {
+          final name = '${(f as Map)['name']}';
+          if (name.toLowerCase().endsWith('.mp3') ||
+              name.toLowerCase().endsWith('.ogg')) {
+            return Track(
+              id: 'archive-$id',
+              title: '${j['title'] ?? name}',
+              artist: '${j['creator'] ?? 'Internet Archive'}',
+              artworkUrl: 'https://archive.org/services/img/$id',
+              streamUrl:
+                  'https://archive.org/download/$id/${Uri.encodeComponent(name)}',
+              source: TrackSource.archive,
+            );
+          }
+        }
+      } catch (_) {}
+      return null;
+    }));
+    return tracks.whereType<Track>().toList();
+  }
+
+  @override
+  Future<List<Album>> searchAlbums(String q) async => [];
+  @override
+  Future<List<Artist>> searchArtists(String q) async => [];
+  @override
+  Future<List<RemotePlaylist>> searchPlaylists(String q) async => [];
+}
+
+ArchiveCatalog archiveCatalog = ArchiveCatalog();
+
 AudiusCatalog audius = AudiusCatalog();
 JamendoCatalog? get jamendoCatalog => store.jamendoClientId.isEmpty
     ? null
     : JamendoCatalog(store.jamendoClientId);
+
+/// Spotube-style source priority, legal sources only: local/downloaded,
+/// Audius and Jamendo direct audio before the official YouTube embed.
+String sourceLabel(Track t) {
+  if (t.isLocal) return 'Offline • ad-free';
+  return switch (t.source) {
+    TrackSource.audius => 'Audius • ad-free',
+    TrackSource.jamendo => 'Jamendo • ad-free',
+    TrackSource.archive => 'Internet Archive • ad-free',
+    TrackSource.youtube => 'YouTube • ads may show',
+    TrackSource.local => 'Offline • ad-free',
+    _ => store.preferAdFreeSources
+        ? 'Ad-free first • YouTube fallback'
+        : 'YouTube • ads may show',
+  };
+}
+
+String _normMatch(String v) => v
+    .toLowerCase()
+    .replaceAll(RegExp(r'\([^)]*\)|\[[^\]]*\]'), ' ')
+    .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
+    .trim();
+
+int adFreeMatchScore(Track wanted, Track candidate) {
+  if (candidate.playableUri == null) return -1;
+  final wt = _normMatch(wanted.title), ct = _normMatch(candidate.title);
+  final wa = _normMatch(wanted.artist), ca = _normMatch(candidate.artist);
+  var score = 0;
+  if (wt == ct)
+    score += 60;
+  else if (ct.contains(wt) || wt.contains(ct)) score += 35;
+  if (wa == ca)
+    score += 40;
+  else if (ca.contains(wa) || wa.contains(ca)) score += 20;
+  if (wanted.durationSec > 0 && candidate.durationSec > 0) {
+    final diff = (wanted.durationSec - candidate.durationSec).abs();
+    if (diff <= 5)
+      score += 10;
+    else if (diff > 45) score -= 25;
+  }
+  return score;
+}
+
+Future<Track?> findAdFreeMatch(Track wanted) async {
+  if (!store.preferAdFreeSources || wanted.playableUri != null) return null;
+  final local = store.localTracks
+      .where((t) => adFreeMatchScore(wanted, t) >= 70)
+      .toList()
+    ..sort((a, b) =>
+        adFreeMatchScore(wanted, b).compareTo(adFreeMatchScore(wanted, a)));
+  if (local.isNotEmpty) return local.first;
+  final searches = <Future<List<Track>>>[
+    audius.searchTracks('${wanted.artist} ${wanted.title}'),
+    archiveCatalog.searchTracks('${wanted.artist} ${wanted.title}'),
+    if (jamendoCatalog != null)
+      jamendoCatalog!.searchTracks('${wanted.artist} ${wanted.title}'),
+  ];
+  final results =
+      await Future.wait(searches.map((f) => f.catchError((_) => <Track>[])));
+  final candidates = results.expand((e) => e).toList()
+    ..sort((a, b) =>
+        adFreeMatchScore(wanted, b).compareTo(adFreeMatchScore(wanted, a)));
+  if (candidates.isEmpty || adFreeMatchScore(wanted, candidates.first) < 70) {
+    return null;
+  }
+  final m = candidates.first;
+  // Keep catalog identity/artwork; borrow only the lawful direct stream.
+  return Track(
+    id: wanted.id,
+    title: wanted.title,
+    artist: wanted.artist,
+    album: wanted.album.isNotEmpty ? wanted.album : m.album,
+    artworkUrl: wanted.artworkUrl ?? m.artworkUrl,
+    durationSec: wanted.durationSec > 0 ? wanted.durationSec : m.durationSec,
+    streamUrl: m.streamUrl,
+    downloadUrl: m.downloadUrl,
+    source: m.source,
+    genre: wanted.genre.isNotEmpty ? wanted.genre : m.genre,
+    year: wanted.year.isNotEmpty ? wanted.year : m.year,
+    isrc: wanted.isrc,
+  );
+}
 
 /// ---------------------------------------------------------------------------
 /// Automatic metadata enrichment: iTunes Search (artwork/year/genre) +
