@@ -187,3 +187,30 @@ Honest list — these are real gaps, not fine print:
 - Release signing certificate SHA-1 (for the Android OAuth client, package ng.olawande.sabiplay): 08:83:34:64:A0:ED:32:44:FB:4F:81:4F:24:89:FE:C6:95:99:C7:B7
 - Windows CI run: https://github.com/ola1de/sabiplay-music/actions/runs/52179091145 (success) — SabiPlayMusic-Windows-v1.0.0.zip (13,353,095 bytes, SHA-256 ef553a43ba79a5c8847a1a76659464d1ebd566d444a59ea246db05703c9ca2b3), SabiPlayMusic-Windows-Setup-v1.0.0.exe (11,341,904 bytes, SHA-256 12fbdfeb6c8bb8d5e7b1fd70019fa56a52c576991d940eb0562b34f8dcdd798f). Android CI run: https://github.com/ola1de/sabiplay-music/actions/runs/52179086422 (success, 7m15s). Repo made public 2026-12-27 by user decision after private-repo Actions billing block.
 - Device test (Samsung Galaxy A56, per TESTING.md): NOT YET DONE — first install/test on the user device is the next step
+
+## v1.0.1 (2026-12-27) — native feel + direct Google login + guest mode
+User on-device feedback: "looks like a website, not an app", artist albums
+should come first, wants direct login (no API-key paste), and full guest
+mode without login.
+- No blank white YouTube webview: embed mounts only with a real video ID,
+  dark/rounded/integrated; otherwise native artwork player + gentle
+  "Sign in with Google to play full songs" card (guest songs still play).
+- Edge-to-edge, dark native launch screen (no white flash), predictive
+  back, instant startup (no fake splash), haptics, mini-player swipe
+  next/prev, skeleton loading, Deezer response cache, artwork decoded at
+  display size, futures cached per screen (no refetch-on-rebuild),
+  working retry buttons everywhere.
+- Artist page: Albums first, then Top songs.
+- Direct Google login is primary: OAuth youtube.readonly access token
+  (Bearer) powers YouTube search/matching/my playlists/Liked Music import;
+  silent token refresh + 401 retry; profile avatar/name/email; sign-out
+  clears token. API key demoted to optional Settings fallback.
+- Guest mode complete: home/explore/search, Audius/Jamendo/local full
+  playback, MusicBrainz YouTube-link matching where available, lyrics,
+  playlists/liked/history/downloads/widgets/customization/sleep timer.
+- Android OAuth client verified config: package ng.olawande.sabiplay,
+  release SHA-1 08:83:34:64:A0:ED:32:44:FB:4F:81:4F:24:89:FE:C6:95:99:C7:B7,
+  project sabiplay-music. No serverClientId needed for Android client
+  sign-in + client-side API token; only needed if a backend must verify
+  ID tokens (web/desktop OAuth client in same project).
+- Tests: 19/19 (incl. guest/login catalog tests). Analyze: no errors.

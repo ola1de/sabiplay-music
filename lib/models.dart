@@ -15,7 +15,8 @@ class Track {
   final String? youtubeId; // played only via official embedded player
   final TrackSource source;
   final String? downloadUrl; // user-supplied authorized direct audio URL
-  final String? streamUrl; // legal full-stream URL (Audius/Jamendo/local server)
+  final String?
+      streamUrl; // legal full-stream URL (Audius/Jamendo/local server)
   final String genre;
   final String year;
   final String isrc;
@@ -63,7 +64,16 @@ class Track {
     return '$m:$s';
   }
 
-  Track copyWith({String? youtubeId, String? artworkUrl, String? localPath, String? album, String? genre, String? year, String? isrc, int? durationSec}) => Track(
+  Track copyWith(
+          {String? youtubeId,
+          String? artworkUrl,
+          String? localPath,
+          String? album,
+          String? genre,
+          String? year,
+          String? isrc,
+          int? durationSec}) =>
+      Track(
         id: id,
         title: title,
         artist: artist,
@@ -202,7 +212,8 @@ class Artist {
   final String name;
   final String? pictureUrl;
   final int fans;
-  const Artist({required this.id, required this.name, this.pictureUrl, this.fans = 0});
+  const Artist(
+      {required this.id, required this.name, this.pictureUrl, this.fans = 0});
   factory Artist.fromDeezer(Map<String, dynamic> j) => Artist(
         id: (j['id'] as num).toInt(),
         name: '${j['name'] ?? 'Unknown artist'}',
@@ -217,12 +228,14 @@ class RemotePlaylist {
   final String? artworkUrl;
   final int trackCount;
   final String creator;
+  final String? youtubePlaylistId;
   const RemotePlaylist({
     required this.id,
     required this.title,
     this.artworkUrl,
     this.trackCount = 0,
     this.creator = '',
+    this.youtubePlaylistId,
   });
   factory RemotePlaylist.fromDeezer(Map<String, dynamic> j) {
     final user = (j['user'] as Map?)?.cast<String, dynamic>() ?? {};
@@ -259,7 +272,8 @@ class Playlist {
         createdAt = createdAt ?? DateTime.now(),
         updatedAt = updatedAt ?? DateTime.now();
 
-  String? get cover => artworkUrl ?? (tracks.isNotEmpty ? tracks.first.artworkUrl : null);
+  String? get cover =>
+      artworkUrl ?? (tracks.isNotEmpty ? tracks.first.artworkUrl : null);
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -326,10 +340,12 @@ class PlaylistOps {
   static void sortBy(Playlist p, String key) {
     switch (key) {
       case 'title':
-        p.tracks.sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+        p.tracks.sort(
+            (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
         break;
       case 'artist':
-        p.tracks.sort((a, b) => a.artist.toLowerCase().compareTo(b.artist.toLowerCase()));
+        p.tracks.sort(
+            (a, b) => a.artist.toLowerCase().compareTo(b.artist.toLowerCase()));
         break;
       case 'duration':
         p.tracks.sort((a, b) => a.durationSec.compareTo(b.durationSec));

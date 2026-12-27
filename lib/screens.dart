@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 import 'models.dart';
 import 'player.dart';
@@ -13,18 +14,24 @@ import 'widgets.dart';
 String fmtBytes(int b) {
   if (b < 1024) return '$b B';
   if (b < 1024 * 1024) return '${(b / 1024).toStringAsFixed(1)} KB';
-  if (b < 1024 * 1024 * 1024) return '${(b / (1024 * 1024)).toStringAsFixed(1)} MB';
+  if (b < 1024 * 1024 * 1024)
+    return '${(b / (1024 * 1024)).toStringAsFixed(1)} MB';
   return '${(b / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
 }
 
-void pushArtist(BuildContext c, int id, String name, String? pic) => Navigator.push(
-    c, MaterialPageRoute(builder: (_) => ArtistScreen(artistId: id, name: name, picture: pic)));
+void pushArtist(
+        BuildContext c, int id, String name, String? pic) =>
+    Navigator.push(
+        c,
+        MaterialPageRoute(
+            builder: (_) =>
+                ArtistScreen(artistId: id, name: name, picture: pic)));
 void pushAlbum(BuildContext c, Album a) =>
     Navigator.push(c, MaterialPageRoute(builder: (_) => AlbumScreen(album: a)));
-void pushRemotePlaylist(BuildContext c, RemotePlaylist p) =>
-    Navigator.push(c, MaterialPageRoute(builder: (_) => RemotePlaylistScreen(playlist: p)));
-void pushUserPlaylist(BuildContext c, Playlist p) =>
-    Navigator.push(c, MaterialPageRoute(builder: (_) => UserPlaylistScreen(playlist: p)));
+void pushRemotePlaylist(BuildContext c, RemotePlaylist p) => Navigator.push(
+    c, MaterialPageRoute(builder: (_) => RemotePlaylistScreen(playlist: p)));
+void pushUserPlaylist(BuildContext c, Playlist p) => Navigator.push(
+    c, MaterialPageRoute(builder: (_) => UserPlaylistScreen(playlist: p)));
 
 /// Generic track-list page (daily mixes, liked, history, genre tracks...).
 class TrackListScreen extends StatelessWidget {
@@ -33,23 +40,32 @@ class TrackListScreen extends StatelessWidget {
   final List<Track> tracks;
   final String? artworkUrl;
   const TrackListScreen(
-      {super.key, required this.title, this.subtitle, required this.tracks, this.artworkUrl});
+      {super.key,
+      required this.title,
+      this.subtitle,
+      required this.tracks,
+      this.artworkUrl});
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(title)),
       body: tracks.isEmpty
           ? const EmptyState(
-              icon: Icons.music_off, title: 'Nothing here yet', message: 'Songs will appear here.')
+              icon: Icons.music_off,
+              title: 'Nothing here yet',
+              message: 'Songs will appear here.')
           : ListView(children: [
               if (artworkUrl != null)
                 Padding(
                     padding: const EdgeInsets.all(20),
-                    child: Center(child: Artwork(url: artworkUrl, size: 180, radius: 22))),
+                    child: Center(
+                        child:
+                            Artwork(url: artworkUrl, size: 180, radius: 22))),
               if (subtitle != null)
                 Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20),
-                    child: Text(subtitle!, style: TextStyle(color: Colors.grey.shade500))),
+                    child: Text(subtitle!,
+                        style: TextStyle(color: Colors.grey.shade500))),
               Padding(
                 padding: const EdgeInsets.all(20),
                 child: FilledButton.icon(
@@ -59,7 +75,8 @@ class TrackListScreen extends StatelessWidget {
                 ),
               ),
               for (var i = 0; i < tracks.length; i++)
-                TrackTile(track: tracks[i], queueContext: tracks, indexInQueue: i),
+                TrackTile(
+                    track: tracks[i], queueContext: tracks, indexInQueue: i),
               const SizedBox(height: 90),
             ]),
     );
@@ -71,7 +88,10 @@ class TrackListScreen extends StatelessWidget {
 class HomeScreen extends StatefulWidget {
   final VoidCallback onOpenMigration;
   final VoidCallback onOpenDownloads;
-  const HomeScreen({super.key, required this.onOpenMigration, required this.onOpenDownloads});
+  const HomeScreen(
+      {super.key,
+      required this.onOpenMigration,
+      required this.onOpenDownloads});
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
@@ -109,7 +129,13 @@ class _HomeScreenState extends State<HomeScreen> {
       future: _chart,
       builder: (context, snap) {
         final tracks = snap.data ?? [];
-        if (tracks.isEmpty) return const SizedBox.shrink();
+        if (tracks.isEmpty) {
+          if (snap.hasError) return const SizedBox.shrink();
+          return const Padding(
+            padding: EdgeInsets.fromLTRB(20, 18, 20, 4),
+            child: Shimmer(width: double.infinity, height: 168, radius: 28),
+          );
+        }
         final t = tracks.first;
         return Padding(
           padding: const EdgeInsets.fromLTRB(20, 18, 20, 4),
@@ -121,49 +147,56 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: ImageFiltered(
                     imageFilter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
                     child: t.artworkUrl!.startsWith('http')
-                        ? Image.network(t.artworkUrl!, fit: BoxFit.cover,
+                        ? Image.network(t.artworkUrl!,
+                            fit: BoxFit.cover,
                             errorBuilder: (_, __, ___) => const SizedBox())
-                        : Image.memory(File(t.artworkUrl!).readAsBytesSync(), fit: BoxFit.cover,
+                        : Image.file(File(t.artworkUrl!),
+                            fit: BoxFit.cover,
+                            cacheWidth: 720,
                             errorBuilder: (_, __, ___) => const SizedBox()),
                   ),
                 ),
               Positioned.fill(
-                  child: Container(color: Colors.black.withValues(alpha: 0.45))),
+                  child:
+                      Container(color: Colors.black.withValues(alpha: 0.45))),
               Padding(
                 padding: const EdgeInsets.all(20),
                 child: Row(children: [
                   Artwork(url: t.artworkUrl, size: 128, radius: 20),
                   const SizedBox(width: 18),
                   Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('#1 TRENDING',
-                          style: TextStyle(
-                              fontFamily: 'Roboto',
-                              color: kAccent,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: 1.4,
-                              fontSize: 12)),
-                      const SizedBox(height: 6),
-                      Text(t.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                              fontFamily: 'Roboto',
-                              color: Colors.white,
-                              fontSize: 24,
-                              fontWeight: FontWeight.w900,
-                              height: 1.1)),
-                      Text(t.artist,
-                          style: TextStyle(
-                              fontFamily: 'Roboto',
-                              color: Colors.white.withValues(alpha: 0.8))),
-                      const SizedBox(height: 14),
-                      FilledButton.icon(
-                        icon: const Icon(Icons.play_arrow),
-                        label: const Text('Play full song'),
-                        onPressed: () => openPlayerQueue?.call(context, tracks, 0),
-                      ),
-                    ]),
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('#1 TRENDING',
+                              style: TextStyle(
+                                  fontFamily: 'Roboto',
+                                  color: kAccent,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 1.4,
+                                  fontSize: 12)),
+                          const SizedBox(height: 6),
+                          Text(t.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  fontFamily: 'Roboto',
+                                  color: Colors.white,
+                                  fontSize: 24,
+                                  fontWeight: FontWeight.w900,
+                                  height: 1.1)),
+                          Text(t.artist,
+                              style: TextStyle(
+                                  fontFamily: 'Roboto',
+                                  color: Colors.white.withValues(alpha: 0.8))),
+                          const SizedBox(height: 14),
+                          FilledButton.icon(
+                            icon: const Icon(Icons.play_arrow),
+                            label: const Text('Play full song'),
+                            onPressed: () =>
+                                openPlayerQueue?.call(context, tracks, 0),
+                          ),
+                        ]),
                   ),
                 ]),
               ),
@@ -181,19 +214,22 @@ class _HomeScreenState extends State<HomeScreen> {
         listenable: store,
         builder: (context, _) {
           if (store.history.isEmpty) return const SizedBox.shrink();
-          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const SectionHeader(title: 'Continue listening'),
-            HScroll(children: [
-              for (var i = 0; i < store.history.take(12).length; i++)
-                MediaCard(
-                  artworkUrl: store.history[i].artworkUrl,
-                  title: store.history[i].title,
-                  subtitle: store.history[i].artist,
-                  overlay: true,
-                  onTap: () => openPlayerQueue?.call(context, store.history, i),
-                ),
-            ]),
-          ]);
+          return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SectionHeader(title: 'Continue listening'),
+                HScroll(children: [
+                  for (var i = 0; i < store.history.take(12).length; i++)
+                    MediaCard(
+                      artworkUrl: store.history[i].artworkUrl,
+                      title: store.history[i].title,
+                      subtitle: store.history[i].artist,
+                      overlay: true,
+                      onTap: () =>
+                          openPlayerQueue?.call(context, store.history, i),
+                    ),
+                ]),
+              ]);
         },
       ),
       'mixes': ListenableBuilder(
@@ -201,52 +237,61 @@ class _HomeScreenState extends State<HomeScreen> {
         builder: (context, _) {
           final mixes = store.dailyMixes();
           if (mixes.isEmpty) return const SizedBox.shrink();
-          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const SectionHeader(
-                title: 'Your Daily Mixes', subtitle: 'Made on your device from your taste'),
-            HScroll(children: [
-              for (var i = 0; i < mixes.length; i++)
-                MediaCard(
-                  artworkUrl: mixes[i].first.artworkUrl,
-                  title: 'Daily Mix ${i + 1}',
-                  subtitle: mixes[i].take(3).map((t) => t.artist).join(', '),
-                  icon: Icons.auto_awesome,
-                  overlay: true,
-                  onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (_) => TrackListScreen(
-                              title: 'Daily Mix ${i + 1}',
-                              subtitle: 'Generated locally from your liked songs and history',
-                              tracks: mixes[i]))),
-                ),
-            ]),
-          ]);
+          return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SectionHeader(
+                    title: 'Your Daily Mixes',
+                    subtitle: 'Made on your device from your taste'),
+                HScroll(children: [
+                  for (var i = 0; i < mixes.length; i++)
+                    MediaCard(
+                      artworkUrl: mixes[i].first.artworkUrl,
+                      title: 'Daily Mix ${i + 1}',
+                      subtitle:
+                          mixes[i].take(3).map((t) => t.artist).join(', '),
+                      icon: Icons.auto_awesome,
+                      overlay: true,
+                      onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) => TrackListScreen(
+                                  title: 'Daily Mix ${i + 1}',
+                                  subtitle:
+                                      'Generated locally from your liked songs and history',
+                                  tracks: mixes[i]))),
+                    ),
+                ]),
+              ]);
         },
       ),
       'playlists': ListenableBuilder(
         listenable: store,
         builder: (context, _) {
           if (store.playlists.isEmpty) return const SizedBox.shrink();
-          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const SectionHeader(title: 'Your playlists'),
-            HScroll(children: [
-              for (final p in store.playlists.take(10))
-                MediaCard(
-                  artworkUrl: p.cover,
-                  title: p.name,
-                  subtitle: '${p.tracks.length} songs',
-                  icon: Icons.queue_music,
-                  overlay: true,
-                  onTap: () => pushUserPlaylist(context, p),
-                ),
-            ]),
-          ]);
+          return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SectionHeader(title: 'Your playlists'),
+                HScroll(children: [
+                  for (final p in store.playlists.take(10))
+                    MediaCard(
+                      artworkUrl: p.cover,
+                      title: p.name,
+                      subtitle: '${p.tracks.length} songs',
+                      icon: Icons.queue_music,
+                      overlay: true,
+                      onTap: () => pushUserPlaylist(context, p),
+                    ),
+                ]),
+              ]);
         },
       ),
-      'trending': Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      'trending':
+          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const SectionHeader(
-            title: 'Trending now', subtitle: 'Tap a song — full track plays in-app'),
+            title: 'Trending now',
+            subtitle: 'Tap a song — full track plays in-app'),
         FutureBuilder<List<Track>>(
           future: _chart,
           builder: (context, snap) {
@@ -254,7 +299,8 @@ class _HomeScreenState extends State<HomeScreen> {
               return const SkeletonRow();
             }
             if (snap.hasError) {
-              return ErrorRetry(error: snap.error!, onRetry: () => setState(_load));
+              return ErrorRetry(
+                  error: snap.error!, onRetry: () => setState(_load));
             }
             final tracks = snap.data ?? [];
             return Column(children: [
@@ -269,7 +315,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
               ]),
               for (var i = 0; i < tracks.take(8).length; i++)
-                TrackTile(track: tracks[i], queueContext: tracks, indexInQueue: i),
+                TrackTile(
+                    track: tracks[i], queueContext: tracks, indexInQueue: i),
             ]);
           },
         ),
@@ -299,11 +346,16 @@ class _HomeScreenState extends State<HomeScreen> {
           },
         ),
       ]),
-      'releases': Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      'releases':
+          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const SectionHeader(title: 'New releases'),
         FutureBuilder<List<Album>>(
           future: _releases,
           builder: (context, snap) {
+            if (snap.hasError) {
+              return ErrorRetry(
+                  error: snap.error!, onRetry: () => setState(_load));
+            }
             if (!snap.hasData) return const SkeletonRow();
             return HScroll(children: [
               for (final a in snap.data!)
@@ -319,11 +371,16 @@ class _HomeScreenState extends State<HomeScreen> {
           },
         ),
       ]),
-      'artists': Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      'artists':
+          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const SectionHeader(title: 'Popular artists'),
         FutureBuilder<List<Artist>>(
           future: _artists,
           builder: (context, snap) {
+            if (snap.hasError) {
+              return ErrorRetry(
+                  error: snap.error!, onRetry: () => setState(_load));
+            }
             if (!snap.hasData) return const SkeletonRow();
             return HScroll(children: [
               for (final a in snap.data!)
@@ -345,7 +402,8 @@ class _HomeScreenState extends State<HomeScreen> {
           future: _genres,
           builder: (context, snap) {
             if (!snap.hasData) return const SizedBox(height: 60);
-            final genres = snap.data!.where((g) => (g['id'] as num) != 0).toList();
+            final genres =
+                snap.data!.where((g) => (g['id'] as num) != 0).toList();
             return Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: Wrap(spacing: 10, runSpacing: 10, children: [
@@ -356,7 +414,8 @@ class _HomeScreenState extends State<HomeScreen> {
                         context,
                         MaterialPageRoute(
                             builder: (_) => GenreScreen(
-                                genreId: (g['id'] as num).toInt(), name: '${g['name']}'))),
+                                genreId: (g['id'] as num).toInt(),
+                                name: '${g['name']}'))),
                   ),
               ]),
             );
@@ -369,7 +428,8 @@ class _HomeScreenState extends State<HomeScreen> {
       child: ListView(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 20, 20, 4),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(_greeting,
                 style: Theme.of(context)
                     .textTheme
@@ -393,8 +453,8 @@ class _HomeScreenState extends State<HomeScreen> {
               onPressed: () => Navigator.push(
                   context,
                   MaterialPageRoute(
-                      builder: (_) =>
-                          TrackListScreen(title: 'Liked Songs', tracks: store.liked))),
+                      builder: (_) => TrackListScreen(
+                          title: 'Liked Songs', tracks: store.liked))),
             ),
             ActionChip(
               avatar: Icon(Icons.download_done, size: 18, color: kAccent2),
@@ -412,8 +472,8 @@ class _HomeScreenState extends State<HomeScreen> {
               onPressed: () => Navigator.push(
                   context,
                   MaterialPageRoute(
-                      builder: (_) =>
-                          TrackListScreen(title: 'Listening history', tracks: store.history))),
+                      builder: (_) => TrackListScreen(
+                          title: 'Listening history', tracks: store.history))),
             ),
           ]),
         ),
@@ -428,35 +488,57 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-class GenreScreen extends StatelessWidget {
+class GenreScreen extends StatefulWidget {
   final int genreId;
   final String name;
   const GenreScreen({super.key, required this.genreId, required this.name});
   @override
+  State<GenreScreen> createState() => _GenreScreenState();
+}
+
+class _GenreScreenState extends State<GenreScreen> {
+  late Future<List<Track>> _future;
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  void _load() => _future = deezer.chartTracks(genreId: widget.genreId);
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(name)),
+      appBar: AppBar(title: Text(widget.name)),
       body: FutureBuilder<List<Track>>(
-        future: deezer.chartTracks(genreId: genreId),
+        future: _future,
         builder: (context, snap) {
           if (snap.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
+            return const SkeletonRow();
           }
-          if (snap.hasError) return ErrorRetry(error: snap.error!, onRetry: () {});
+          if (snap.hasError) {
+            return ErrorRetry(
+                error: snap.error!, onRetry: () => setState(_load));
+          }
           final tracks = snap.data ?? [];
-          return ListView(children: [
-            Padding(
-              padding: const EdgeInsets.all(20),
-              child: FilledButton.icon(
-                icon: const Icon(Icons.play_arrow),
-                label: Text('Play $name chart'),
-                onPressed: tracks.isEmpty ? null : () => openPlayerQueue?.call(context, tracks, 0),
+          return RefreshIndicator(
+            onRefresh: () async => setState(_load),
+            child: ListView(children: [
+              Padding(
+                padding: const EdgeInsets.all(20),
+                child: FilledButton.icon(
+                  icon: const Icon(Icons.play_arrow),
+                  label: Text('Play ${widget.name} chart'),
+                  onPressed: tracks.isEmpty
+                      ? null
+                      : () => openPlayerQueue?.call(context, tracks, 0),
+                ),
               ),
-            ),
-            for (var i = 0; i < tracks.length; i++)
-              TrackTile(track: tracks[i], queueContext: tracks, indexInQueue: i),
-            const SizedBox(height: 90),
-          ]);
+              for (var i = 0; i < tracks.length; i++)
+                TrackTile(
+                    track: tracks[i], queueContext: tracks, indexInQueue: i),
+              const SizedBox(height: 90),
+            ]),
+          );
         },
       ),
     );
@@ -464,8 +546,29 @@ class GenreScreen extends StatelessWidget {
 }
 
 // ------------------------------------------------------------- Explore ----
-class ExploreScreen extends StatelessWidget {
+class ExploreScreen extends StatefulWidget {
   const ExploreScreen({super.key});
+  @override
+  State<ExploreScreen> createState() => _ExploreScreenState();
+}
+
+class _ExploreScreenState extends State<ExploreScreen> {
+  late List<Future<List<Track>>> _moodArt;
+  late Future<List<RemotePlaylist>> _playlists;
+  late Future<List<Album>> _albums;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  void _load() {
+    _moodArt = [for (final m in moods) deezer.searchTracks(m.$2)];
+    _playlists = deezer.searchPlaylists('afrobeats');
+    _albums = deezer.chartAlbums();
+  }
+
   static const moods = [
     ('Afrobeats Heat', 'afrobeats'),
     ('Amapiano Wave', 'amapiano'),
@@ -478,169 +581,205 @@ class ExploreScreen extends StatelessWidget {
   ];
   @override
   Widget build(BuildContext context) {
-    return ListView(children: [
-      const SectionHeader(title: 'Explore', subtitle: 'Moods, genres and discovery'),
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2,
-            childAspectRatio: 2.1,
-            crossAxisSpacing: 12,
-            mainAxisSpacing: 12,
-          ),
-          itemCount: moods.length,
-          itemBuilder: (context, i) {
-            final icons = [
-              Icons.local_fire_department,
-              Icons.waves,
-              Icons.spa,
-              Icons.fitness_center,
-              Icons.church,
-              Icons.celebration,
-              Icons.center_focus_strong,
-              Icons.history,
-            ];
-            return FutureBuilder<List<Track>>(
-              future: deezer.searchTracks(moods[i].$2),
-              builder: (context, snap) {
-                final art = (snap.data != null && snap.data!.isNotEmpty)
-                    ? snap.data!.first.artworkUrl
-                    : null;
-                return InkWell(
-                  borderRadius: BorderRadius.circular(24),
-                  onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (_) =>
-                              MoodScreen(title: moods[i].$1, query: moods[i].$2))),
-                  child: ClipRRect(
+    return RefreshIndicator(
+      onRefresh: () async => setState(_load),
+      child: ListView(children: [
+        const SectionHeader(
+            title: 'Explore', subtitle: 'Moods, genres and discovery'),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              childAspectRatio: 2.1,
+              crossAxisSpacing: 12,
+              mainAxisSpacing: 12,
+            ),
+            itemCount: moods.length,
+            itemBuilder: (context, i) {
+              final icons = [
+                Icons.local_fire_department,
+                Icons.waves,
+                Icons.spa,
+                Icons.fitness_center,
+                Icons.church,
+                Icons.celebration,
+                Icons.center_focus_strong,
+                Icons.history,
+              ];
+              return FutureBuilder<List<Track>>(
+                future: _moodArt[i],
+                builder: (context, snap) {
+                  final art = (snap.data != null && snap.data!.isNotEmpty)
+                      ? snap.data!.first.artworkUrl
+                      : null;
+                  return InkWell(
                     borderRadius: BorderRadius.circular(24),
-                    child: Stack(children: [
-                      Positioned.fill(
-                        child: art == null
-                            ? Container(color: const Color(0xFF241B16))
-                            : art.startsWith('http')
-                                ? Image.network(art, fit: BoxFit.cover,
-                                    errorBuilder: (_, __, ___) =>
-                                        Container(color: const Color(0xFF241B16)))
-                                : Image.memory(File(art).readAsBytesSync(), fit: BoxFit.cover,
-                                    errorBuilder: (_, __, ___) =>
-                                        Container(color: const Color(0xFF241B16))),
-                      ),
-                      Positioned.fill(
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [
-                                Colors.black.withValues(alpha: 0.12),
-                                Colors.black.withValues(alpha: 0.82),
-                              ],
+                    onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (_) => MoodScreen(
+                                title: moods[i].$1,
+                                query: moods[i].$2))),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(24),
+                      child: Stack(children: [
+                        Positioned.fill(
+                          child: art == null
+                              ? Container(color: const Color(0xFF241B16))
+                              : art.startsWith('http')
+                                  ? Image.network(art,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, __, ___) => Container(
+                                          color: const Color(0xFF241B16)))
+                                  : Image.file(File(art),
+                                      fit: BoxFit.cover,
+                                      cacheWidth: 720,
+                                      errorBuilder: (_, __, ___) => Container(
+                                          color: const Color(0xFF241B16))),
+                        ),
+                        Positioned.fill(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  Colors.black.withValues(alpha: 0.12),
+                                  Colors.black.withValues(alpha: 0.82),
+                                ],
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                      Positioned.fill(
-                        child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Icon(icons[i % icons.length], color: Colors.white, size: 26),
-                              const Spacer(),
-                              Text(moods[i].$1,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                      fontFamily: 'Roboto',
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w900,
-                                      fontSize: 17)),
-                            ]),
+                        Positioned.fill(
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Icon(icons[i % icons.length],
+                                      color: Colors.white, size: 26),
+                                  const Spacer(),
+                                  Text(moods[i].$1,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                          fontFamily: 'Roboto',
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w900,
+                                          fontSize: 17)),
+                                ]),
+                          ),
                         ),
-                      ),
-                    ]),
-                  ),
-                );
-              },
-            );
+                      ]),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+        const SectionHeader(title: 'Trending playlists'),
+        FutureBuilder<List<RemotePlaylist>>(
+          future: _playlists,
+          builder: (context, snap) {
+            if (snap.hasError) {
+              return ErrorRetry(
+                  error: snap.error!, onRetry: () => setState(_load));
+            }
+            if (!snap.hasData) return const SkeletonRow();
+            return HScroll(children: [
+              for (final p in snap.data!.take(12))
+                MediaCard(
+                  artworkUrl: p.artworkUrl,
+                  title: p.title,
+                  subtitle: '${p.trackCount} songs',
+                  icon: Icons.queue_music,
+                  overlay: true,
+                  onTap: () => pushRemotePlaylist(context, p),
+                ),
+            ]);
           },
         ),
-      ),
-      const SectionHeader(title: 'Trending playlists'),
-      FutureBuilder<List<RemotePlaylist>>(
-        future: deezer.searchPlaylists('afrobeats'),
-        builder: (context, snap) {
-          if (!snap.hasData) {
-            return const Padding(
-                padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()));
-          }
-          return HScroll(children: [
-            for (final p in snap.data!.take(12))
-              MediaCard(
-                artworkUrl: p.artworkUrl,
-                title: p.title,
-                subtitle: '${p.trackCount} songs',
-                icon: Icons.queue_music,
-                overlay: true,
-                onTap: () => pushRemotePlaylist(context, p),
-              ),
-          ]);
-        },
-      ),
-      const SectionHeader(title: 'Top albums'),
-      FutureBuilder<List<Album>>(
-        future: deezer.chartAlbums(),
-        builder: (context, snap) {
-          if (!snap.hasData) return const SizedBox(height: 60);
-          return HScroll(children: [
-            for (final a in snap.data!)
-              MediaCard(
-                artworkUrl: a.artworkUrl,
-                title: a.title,
-                subtitle: a.artist,
-                icon: Icons.album,
-                onTap: () => pushAlbum(context, a),
-              ),
-          ]);
-        },
-      ),
-      const SizedBox(height: 110),
-    ]);
+        const SectionHeader(title: 'Top albums'),
+        FutureBuilder<List<Album>>(
+          future: _albums,
+          builder: (context, snap) {
+            if (snap.hasError) {
+              return ErrorRetry(
+                  error: snap.error!, onRetry: () => setState(_load));
+            }
+            if (!snap.hasData) return const SkeletonRow();
+            return HScroll(children: [
+              for (final a in snap.data!)
+                MediaCard(
+                  artworkUrl: a.artworkUrl,
+                  title: a.title,
+                  subtitle: a.artist,
+                  icon: Icons.album,
+                  onTap: () => pushAlbum(context, a),
+                ),
+            ]);
+          },
+        ),
+        const SizedBox(height: 110),
+      ]),
+    );
   }
 }
 
-class MoodScreen extends StatelessWidget {
+class MoodScreen extends StatefulWidget {
   final String title;
   final String query;
   const MoodScreen({super.key, required this.title, required this.query});
   @override
+  State<MoodScreen> createState() => _MoodScreenState();
+}
+
+class _MoodScreenState extends State<MoodScreen> {
+  late Future<List<RemotePlaylist>> _future;
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  void _load() => _future = deezer.searchPlaylists(widget.query);
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(title)),
+      appBar: AppBar(title: Text(widget.title)),
       body: FutureBuilder<List<RemotePlaylist>>(
-        future: deezer.searchPlaylists(query),
+        future: _future,
         builder: (context, snap) {
           if (snap.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
+            return const SkeletonRow();
           }
-          if (snap.hasError) return ErrorRetry(error: snap.error!, onRetry: () {});
+          if (snap.hasError) {
+            return ErrorRetry(
+                error: snap.error!, onRetry: () => setState(_load));
+          }
           final items = snap.data ?? [];
-          return GridView.builder(
-            padding: const EdgeInsets.all(16),
-            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                maxCrossAxisExtent: 190, childAspectRatio: 0.72, crossAxisSpacing: 12, mainAxisSpacing: 12),
-            itemCount: items.length,
-            itemBuilder: (context, i) => MediaCard(
-              artworkUrl: items[i].artworkUrl,
-              title: items[i].title,
-              subtitle: '${items[i].trackCount} songs',
-              icon: Icons.queue_music,
-              onTap: () => pushRemotePlaylist(context, items[i]),
+          return RefreshIndicator(
+            onRefresh: () async => setState(_load),
+            child: GridView.builder(
+              padding: const EdgeInsets.all(16),
+              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: 190,
+                  childAspectRatio: 0.72,
+                  crossAxisSpacing: 12,
+                  mainAxisSpacing: 12),
+              itemCount: items.length,
+              itemBuilder: (context, i) => MediaCard(
+                artworkUrl: items[i].artworkUrl,
+                title: items[i].title,
+                subtitle: '${items[i].trackCount} songs',
+                icon: Icons.queue_music,
+                onTap: () => pushRemotePlaylist(context, items[i]),
+              ),
             ),
           );
         },
@@ -663,7 +802,16 @@ class _SearchScreenState extends State<SearchScreen> {
   String _query = '';
   Future<List<dynamic>>? _results;
 
-  static const _trending = ['Afrobeats', 'Amapiano', 'Burna Boy', 'Wizkid', 'Davido', 'Tems', 'Gospel', 'Highlife'];
+  static const _trending = [
+    'Afrobeats',
+    'Amapiano',
+    'Burna Boy',
+    'Wizkid',
+    'Davido',
+    'Tems',
+    'Gospel',
+    'Highlife'
+  ];
 
   void _search(String q) {
     _query = q.trim();
@@ -687,7 +835,8 @@ class _SearchScreenState extends State<SearchScreen> {
             final ql = _query.toLowerCase();
             return store.localTracks
                 .where((t) =>
-                    t.title.toLowerCase().contains(ql) || t.artist.toLowerCase().contains(ql))
+                    t.title.toLowerCase().contains(ql) ||
+                    t.artist.toLowerCase().contains(ql))
                 .toList();
           case 'Audius':
             return await audius.searchTracks(_query);
@@ -698,7 +847,7 @@ class _SearchScreenState extends State<SearchScreen> {
             final yt = youtubeCatalog;
             if (yt == null) {
               throw Exception(
-                  'Add your free YouTube Data API key in Settings to search YouTube. Everything else works without it.');
+                  'Sign in with Google (Profile) to search YouTube — no API key needed. Guest search works fully without an account.');
             }
             return await yt.searchTracks(_query);
           default:
@@ -716,7 +865,17 @@ class _SearchScreenState extends State<SearchScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final filters = ['All', 'Songs', 'Artists', 'Albums', 'Playlists', 'Local', 'Audius', if (store.jamendoClientId.isNotEmpty) 'Jamendo', 'YouTube'];
+    final filters = [
+      'All',
+      'Songs',
+      'Artists',
+      'Albums',
+      'Playlists',
+      'Local',
+      'Audius',
+      if (store.jamendoClientId.isNotEmpty) 'Jamendo',
+      'YouTube'
+    ];
     return Column(children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
@@ -735,12 +894,15 @@ class _SearchScreenState extends State<SearchScreen> {
                     }),
             filled: true,
             border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(28), borderSide: BorderSide.none),
+                borderRadius: BorderRadius.circular(28),
+                borderSide: BorderSide.none),
           ),
           onChanged: (v) {
             _debounce?.cancel();
-            _debounce = Timer(const Duration(milliseconds: 450), () => _search(v));
+            _debounce =
+                Timer(const Duration(milliseconds: 450), () => _search(v));
           },
+          textInputAction: TextInputAction.search,
           onSubmitted: _search,
         ),
       ),
@@ -769,18 +931,21 @@ class _SearchScreenState extends State<SearchScreen> {
         child: _results == null
             ? ListView(padding: const EdgeInsets.all(20), children: [
                 if (store.searchHistory.isNotEmpty) ...[
-                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                    const Text('Recent searches',
-                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-                    TextButton(
-                      onPressed: () async {
-                        store.searchHistory = [];
-                        await store.saveSettings();
-                        setState(() {});
-                      },
-                      child: const Text('Clear'),
-                    ),
-                  ]),
+                  Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('Recent searches',
+                            style: TextStyle(
+                                fontWeight: FontWeight.w800, fontSize: 16)),
+                        TextButton(
+                          onPressed: () async {
+                            store.searchHistory = [];
+                            await store.saveSettings();
+                            setState(() {});
+                          },
+                          child: const Text('Clear'),
+                        ),
+                      ]),
                   Wrap(spacing: 8, runSpacing: 8, children: [
                     for (final s in store.searchHistory)
                       ActionChip(
@@ -793,7 +958,8 @@ class _SearchScreenState extends State<SearchScreen> {
                   const SizedBox(height: 24),
                 ],
                 const Text('Trending searches',
-                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                    style:
+                        TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
                 const SizedBox(height: 12),
                 Wrap(spacing: 8, runSpacing: 8, children: [
                   for (final s in _trending)
@@ -811,10 +977,29 @@ class _SearchScreenState extends State<SearchScreen> {
                 future: _results,
                 builder: (context, snap) {
                   if (snap.connectionState == ConnectionState.waiting) {
-                    return const Center(child: CircularProgressIndicator());
+                    return ListView(children: [
+                      for (var i = 0; i < 8; i++)
+                        const Padding(
+                          padding: EdgeInsets.fromLTRB(20, 10, 20, 0),
+                          child: Row(children: [
+                            Shimmer(width: 52, height: 52, radius: 12),
+                            SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Shimmer(width: 180, height: 14, radius: 7),
+                                    SizedBox(height: 8),
+                                    Shimmer(width: 110, height: 12, radius: 6),
+                                  ]),
+                            ),
+                          ]),
+                        ),
+                    ]);
                   }
                   if (snap.hasError) {
-                    return ErrorRetry(error: snap.error!, onRetry: () => _search(_query));
+                    return ErrorRetry(
+                        error: snap.error!, onRetry: () => _search(_query));
                   }
                   final items = snap.data ?? [];
                   if (items.isEmpty) {
@@ -833,22 +1018,39 @@ class _SearchScreenState extends State<SearchScreen> {
                             indexInQueue: tracks.indexOf(item))
                       else if (item is Artist)
                         ListTile(
-                          leading: Artwork(url: item.pictureUrl, size: 52, radius: 26, icon: Icons.person),
-                          title: Text(item.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                          leading: Artwork(
+                              url: item.pictureUrl,
+                              size: 52,
+                              radius: 26,
+                              icon: Icons.person),
+                          title: Text(item.name,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w600)),
                           subtitle: const Text('Artist'),
-                          onTap: () => pushArtist(context, item.id, item.name, item.pictureUrl),
+                          onTap: () => pushArtist(
+                              context, item.id, item.name, item.pictureUrl),
                         )
                       else if (item is Album)
                         ListTile(
-                          leading: Artwork(url: item.artworkUrl, size: 52, icon: Icons.album),
-                          title: Text(item.title, style: const TextStyle(fontWeight: FontWeight.w600)),
+                          leading: Artwork(
+                              url: item.artworkUrl,
+                              size: 52,
+                              icon: Icons.album),
+                          title: Text(item.title,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w600)),
                           subtitle: Text('Album • ${item.artist}'),
                           onTap: () => pushAlbum(context, item),
                         )
                       else if (item is RemotePlaylist)
                         ListTile(
-                          leading: Artwork(url: item.artworkUrl, size: 52, icon: Icons.queue_music),
-                          title: Text(item.title, style: const TextStyle(fontWeight: FontWeight.w600)),
+                          leading: Artwork(
+                              url: item.artworkUrl,
+                              size: 52,
+                              icon: Icons.queue_music),
+                          title: Text(item.title,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w600)),
                           subtitle: Text('Playlist • ${item.trackCount} songs'),
                           onTap: () => pushRemotePlaylist(context, item),
                         ),
@@ -862,114 +1064,196 @@ class _SearchScreenState extends State<SearchScreen> {
 }
 
 // ------------------------------------------------------ Artist / Album ----
-class ArtistScreen extends StatelessWidget {
+class ArtistScreen extends StatefulWidget {
   final int artistId;
   final String name;
   final String? picture;
-  const ArtistScreen({super.key, required this.artistId, required this.name, this.picture});
+  const ArtistScreen(
+      {super.key, required this.artistId, required this.name, this.picture});
+  @override
+  State<ArtistScreen> createState() => _ArtistScreenState();
+}
+
+class _ArtistScreenState extends State<ArtistScreen> {
+  late Future<List<Track>> _top;
+  late Future<List<Album>> _albums;
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  void _load() {
+    _top = deezer.artistTop(widget.artistId);
+    _albums = deezer.artistAlbums(widget.artistId);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: FutureBuilder<List<Track>>(
-        future: deezer.artistTop(artistId),
-        builder: (context, snap) {
-          final tracks = snap.data ?? [];
-          return CustomScrollView(slivers: [
-            SliverAppBar(
-              expandedHeight: 260,
-              pinned: true,
-              flexibleSpace: FlexibleSpaceBar(
-                title: Text(name, style: const TextStyle(fontWeight: FontWeight.w900)),
-                background: picture != null
-                    ? Image.network(picture!, fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => Container(color: kSurface))
-                    : Container(color: kSurface),
-              ),
-            ),
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Row(children: [
-                  FilledButton.icon(
-                    icon: const Icon(Icons.play_arrow),
-                    label: const Text('Play top songs'),
-                    onPressed: tracks.isEmpty ? null : () => openPlayerQueue?.call(context, tracks, 0),
+      body: RefreshIndicator(
+        onRefresh: () async => setState(_load),
+        child: CustomScrollView(slivers: [
+          SliverAppBar(
+            expandedHeight: 260,
+            pinned: true,
+            flexibleSpace: FlexibleSpaceBar(
+              title: Text(widget.name,
+                  style: const TextStyle(fontWeight: FontWeight.w900)),
+              background: Stack(fit: StackFit.expand, children: [
+                if (widget.picture != null)
+                  Image.network(widget.picture!,
+                      fit: BoxFit.cover,
+                      cacheWidth: 1080,
+                      errorBuilder: (_, __, ___) => Container(color: kSurface))
+                else
+                  Container(color: kSurface),
+                const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Colors.transparent, Colors.black87],
+                      stops: [0.45, 1.0],
+                    ),
                   ),
-                  const SizedBox(width: 10),
-                  FilledButton.tonalIcon(
-                    icon: const Icon(Icons.radio),
-                    label: const Text('Artist radio'),
-                    onPressed: tracks.isEmpty
-                        ? null
-                        : () {
-                            player.shuffle = true;
-                            player.playTracks(tracks, 0);
-                            toast(context, 'Artist radio (shuffle on)');
-                          },
-                  ),
-                ]),
-              ),
-            ),
-            if (snap.connectionState == ConnectionState.waiting)
-              const SliverToBoxAdapter(
-                  child: Padding(
-                      padding: EdgeInsets.all(32),
-                      child: Center(child: CircularProgressIndicator())))
-            else
-              SliverList.builder(
-                itemCount: tracks.length,
-                itemBuilder: (context, i) =>
-                    TrackTile(track: tracks[i], queueContext: tracks, indexInQueue: i),
-              ),
-            SliverToBoxAdapter(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const SectionHeader(title: 'Albums'),
-                FutureBuilder<List<Album>>(
-                  future: deezer.artistAlbums(artistId),
-                  builder: (context, s2) {
-                    if (!s2.hasData) return const SizedBox(height: 60);
-                    return HScroll(children: [
-                      for (final a in s2.data!)
-                        MediaCard(
-                          artworkUrl: a.artworkUrl,
-                          title: a.title,
-                          subtitle: a.releaseDate,
-                          icon: Icons.album,
-                          onTap: () => pushAlbum(context, a),
-                        ),
-                    ]);
-                  },
                 ),
-                const SizedBox(height: 90),
               ]),
             ),
-          ]);
-        },
+          ),
+          // Albums FIRST (user request), then top songs.
+          const SliverToBoxAdapter(child: SectionHeader(title: 'Albums')),
+          SliverToBoxAdapter(
+            child: FutureBuilder<List<Album>>(
+              future: _albums,
+              builder: (context, snap) {
+                if (snap.hasError) {
+                  return ErrorRetry(
+                      error: snap.error!, onRetry: () => setState(_load));
+                }
+                if (!snap.hasData) return const SkeletonRow();
+                final albums = snap.data!;
+                if (albums.isEmpty) {
+                  return const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 20),
+                    child: Text('No albums found for this artist.'),
+                  );
+                }
+                return HScroll(children: [
+                  for (final a in albums)
+                    MediaCard(
+                      artworkUrl: a.artworkUrl,
+                      title: a.title,
+                      subtitle: a.releaseDate,
+                      icon: Icons.album,
+                      overlay: true,
+                      onTap: () => pushAlbum(context, a),
+                    ),
+                ]);
+              },
+            ),
+          ),
+          const SliverToBoxAdapter(child: SectionHeader(title: 'Top songs')),
+          FutureBuilder<List<Track>>(
+            future: _top,
+            builder: (context, snap) {
+              if (snap.hasError) {
+                return SliverToBoxAdapter(
+                    child: ErrorRetry(
+                        error: snap.error!, onRetry: () => setState(_load)));
+              }
+              if (!snap.hasData) {
+                return const SliverToBoxAdapter(child: SkeletonRow());
+              }
+              final tracks = snap.data!;
+              return SliverList.builder(
+                itemCount: tracks.length + 1,
+                itemBuilder: (context, i) {
+                  if (i == 0) {
+                    return Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                      child: Row(children: [
+                        FilledButton.icon(
+                          icon: const Icon(Icons.play_arrow),
+                          label: const Text('Play top songs'),
+                          onPressed: tracks.isEmpty
+                              ? null
+                              : () {
+                                  HapticFeedback.mediumImpact();
+                                  openPlayerQueue?.call(context, tracks, 0);
+                                },
+                        ),
+                        const SizedBox(width: 10),
+                        FilledButton.tonalIcon(
+                          icon: const Icon(Icons.radio),
+                          label: const Text('Artist radio'),
+                          onPressed: tracks.isEmpty
+                              ? null
+                              : () {
+                                  player.shuffle = true;
+                                  player.playTracks(tracks, 0);
+                                  toast(context, 'Artist radio (shuffle on)');
+                                },
+                        ),
+                      ]),
+                    );
+                  }
+                  return TrackTile(
+                      track: tracks[i - 1],
+                      queueContext: tracks,
+                      indexInQueue: i - 1);
+                },
+              );
+            },
+          ),
+          const SliverToBoxAdapter(child: SizedBox(height: 90)),
+        ]),
       ),
     );
   }
 }
 
-class AlbumScreen extends StatelessWidget {
+class AlbumScreen extends StatefulWidget {
   final Album album;
   const AlbumScreen({super.key, required this.album});
+  @override
+  State<AlbumScreen> createState() => _AlbumScreenState();
+}
+
+class _AlbumScreenState extends State<AlbumScreen> {
+  Album get album => widget.album;
+  late Future<List<Track>> _future;
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  void _load() => _future = deezer.albumTracks(album.id);
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Album')),
       body: FutureBuilder<List<Track>>(
-        future: deezer.albumTracks(album.id),
+        future: _future,
         builder: (context, snap) {
           if (snap.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
+            return const SkeletonRow();
           }
-          if (snap.hasError) return ErrorRetry(error: snap.error!, onRetry: () {});
+          if (snap.hasError) {
+            return ErrorRetry(
+                error: snap.error!, onRetry: () => setState(_load));
+          }
           final tracks = snap.data ?? [];
           return ListView(children: [
             Padding(
               padding: const EdgeInsets.all(20),
               child: Column(children: [
-                Artwork(url: album.artworkUrl, size: 200, radius: 22, icon: Icons.album),
+                Artwork(
+                    url: album.artworkUrl,
+                    size: 200,
+                    radius: 22,
+                    icon: Icons.album),
                 const SizedBox(height: 16),
                 Text(album.title,
                     textAlign: TextAlign.center,
@@ -977,26 +1261,32 @@ class AlbumScreen extends StatelessWidget {
                         .textTheme
                         .headlineSmall
                         ?.copyWith(fontWeight: FontWeight.w900)),
-                Text('${album.artist}${album.releaseDate.isNotEmpty ? ' • ${album.releaseDate}' : ''} • ${tracks.length} songs',
+                Text(
+                    '${album.artist}${album.releaseDate.isNotEmpty ? ' • ${album.releaseDate}' : ''} • ${tracks.length} songs',
                     style: TextStyle(color: Colors.grey.shade500)),
                 const SizedBox(height: 16),
                 Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                   FilledButton.icon(
                     icon: const Icon(Icons.play_arrow),
                     label: const Text('Play album'),
-                    onPressed: tracks.isEmpty ? null : () => openPlayerQueue?.call(context, tracks, 0),
+                    onPressed: tracks.isEmpty
+                        ? null
+                        : () => openPlayerQueue?.call(context, tracks, 0),
                   ),
                   const SizedBox(width: 10),
                   ListenableBuilder(
                     listenable: store,
                     builder: (context, _) {
-                      final saved = store.savedAlbums.any((a) => a.id == album.id);
+                      final saved =
+                          store.savedAlbums.any((a) => a.id == album.id);
                       return FilledButton.tonalIcon(
-                        icon: Icon(saved ? Icons.bookmark : Icons.bookmark_border),
+                        icon: Icon(
+                            saved ? Icons.bookmark : Icons.bookmark_border),
                         label: Text(saved ? 'Saved' : 'Save album'),
                         onPressed: () async {
                           if (saved) {
-                            store.savedAlbums.removeWhere((a) => a.id == album.id);
+                            store.savedAlbums
+                                .removeWhere((a) => a.id == album.id);
                           } else {
                             store.savedAlbums.insert(0, album);
                           }
@@ -1009,7 +1299,8 @@ class AlbumScreen extends StatelessWidget {
               ]),
             ),
             for (var i = 0; i < tracks.length; i++)
-              TrackTile(track: tracks[i], queueContext: tracks, indexInQueue: i),
+              TrackTile(
+                  track: tracks[i], queueContext: tracks, indexInQueue: i),
             const SizedBox(height: 90),
           ]);
         },
@@ -1018,26 +1309,47 @@ class AlbumScreen extends StatelessWidget {
   }
 }
 
-class RemotePlaylistScreen extends StatelessWidget {
+class RemotePlaylistScreen extends StatefulWidget {
   final RemotePlaylist playlist;
   const RemotePlaylistScreen({super.key, required this.playlist});
+  @override
+  State<RemotePlaylistScreen> createState() => _RemotePlaylistScreenState();
+}
+
+class _RemotePlaylistScreenState extends State<RemotePlaylistScreen> {
+  RemotePlaylist get playlist => widget.playlist;
+  late Future<List<Track>> _future;
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  void _load() => _future = deezer.playlistTracks(playlist.id);
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Playlist')),
       body: FutureBuilder<List<Track>>(
-        future: deezer.playlistTracks(playlist.id),
+        future: _future,
         builder: (context, snap) {
           if (snap.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
+            return const SkeletonRow();
           }
-          if (snap.hasError) return ErrorRetry(error: snap.error!, onRetry: () {});
+          if (snap.hasError) {
+            return ErrorRetry(
+                error: snap.error!, onRetry: () => setState(_load));
+          }
           final tracks = snap.data ?? [];
           return ListView(children: [
             Padding(
               padding: const EdgeInsets.all(20),
               child: Column(children: [
-                Artwork(url: playlist.artworkUrl, size: 190, radius: 22, icon: Icons.queue_music),
+                Artwork(
+                    url: playlist.artworkUrl,
+                    size: 190,
+                    radius: 22,
+                    icon: Icons.queue_music),
                 const SizedBox(height: 16),
                 Text(playlist.title,
                     textAlign: TextAlign.center,
@@ -1052,7 +1364,9 @@ class RemotePlaylistScreen extends StatelessWidget {
                   FilledButton.icon(
                     icon: const Icon(Icons.play_arrow),
                     label: const Text('Play'),
-                    onPressed: tracks.isEmpty ? null : () => openPlayerQueue?.call(context, tracks, 0),
+                    onPressed: tracks.isEmpty
+                        ? null
+                        : () => openPlayerQueue?.call(context, tracks, 0),
                   ),
                   const SizedBox(width: 10),
                   FilledButton.tonalIcon(
@@ -1060,15 +1374,18 @@ class RemotePlaylistScreen extends StatelessWidget {
                     label: const Text('Save to library'),
                     onPressed: () async {
                       await store.createPlaylist(playlist.title,
-                          tracks: List.of(tracks), artworkUrl: playlist.artworkUrl);
-                      if (context.mounted) toast(context, 'Saved to your library');
+                          tracks: List.of(tracks),
+                          artworkUrl: playlist.artworkUrl);
+                      if (context.mounted)
+                        toast(context, 'Saved to your library');
                     },
                   ),
                 ]),
               ]),
             ),
             for (var i = 0; i < tracks.length; i++)
-              TrackTile(track: tracks[i], queueContext: tracks, indexInQueue: i),
+              TrackTile(
+                  track: tracks[i], queueContext: tracks, indexInQueue: i),
             const SizedBox(height: 90),
           ]);
         },
@@ -1093,7 +1410,8 @@ class _UserPlaylistScreenState extends State<UserPlaylistScreen> {
     final safe = p.name.replaceAll(RegExp(r'[^A-Za-z0-9 _-]'), '');
     final file = File('${dir.path}/$safe.${json ? 'json' : 'csv'}');
     await file.writeAsString(json ? p.exportJson() : p.exportCsv());
-    await SharePlus.instance.share(ShareParams(files: [XFile(file.path)], text: 'SabiPlay playlist: ${p.name}'));
+    await SharePlus.instance.share(ShareParams(
+        files: [XFile(file.path)], text: 'SabiPlay playlist: ${p.name}'));
   }
 
   @override
@@ -1104,7 +1422,9 @@ class _UserPlaylistScreenState extends State<UserPlaylistScreen> {
           onSelected: (v) async {
             switch (v) {
               case 'rename':
-                final name = await promptText(context, 'Rename playlist', 'Name', initial: p.name);
+                final name = await promptText(
+                    context, 'Rename playlist', 'Name',
+                    initial: p.name);
                 if (name != null && name.trim().isNotEmpty) {
                   p.name = name.trim();
                   await store.save();
@@ -1112,7 +1432,8 @@ class _UserPlaylistScreenState extends State<UserPlaylistScreen> {
                 }
                 break;
               case 'describe':
-                final d = await promptText(context, 'Description', 'About this playlist',
+                final d = await promptText(
+                    context, 'Description', 'About this playlist',
                     initial: p.description);
                 if (d != null) {
                   p.description = d.trim();
@@ -1125,7 +1446,8 @@ class _UserPlaylistScreenState extends State<UserPlaylistScreen> {
                 final path = picked?.path;
                 if (path != null) {
                   final dir = await store.offlineDir();
-                  final dest = '${dir.path}/cover_${p.id}${path.substring(path.lastIndexOf('.'))}';
+                  final dest =
+                      '${dir.path}/cover_${p.id}${path.substring(path.lastIndexOf('.'))}';
                   await File(path).copy(dest);
                   p.artworkUrl = dest;
                   await store.save();
@@ -1133,13 +1455,15 @@ class _UserPlaylistScreenState extends State<UserPlaylistScreen> {
                 }
                 break;
               case 'duplicate':
-                store.playlists.insert(0, PlaylistOps.duplicate(p, store.newId()));
+                store.playlists
+                    .insert(0, PlaylistOps.duplicate(p, store.newId()));
                 await store.save();
                 if (context.mounted) toast(context, 'Playlist duplicated');
                 break;
               case 'merge':
                 if (!context.mounted) break;
-                final others = store.playlists.where((e) => e.id != p.id).toList();
+                final others =
+                    store.playlists.where((e) => e.id != p.id).toList();
                 if (others.isEmpty) {
                   toast(context, 'No other playlist to merge');
                   break;
@@ -1151,7 +1475,8 @@ class _UserPlaylistScreenState extends State<UserPlaylistScreen> {
                     children: [
                       for (final o in others)
                         SimpleDialogOption(
-                            onPressed: () => Navigator.pop(ctx, o), child: Text(o.name)),
+                            onPressed: () => Navigator.pop(ctx, o),
+                            child: Text(o.name)),
                     ],
                   ),
                 );
@@ -1159,14 +1484,20 @@ class _UserPlaylistScreenState extends State<UserPlaylistScreen> {
                   final added = PlaylistOps.mergeInto(p, target);
                   await store.save();
                   setState(() {});
-                  if (context.mounted) toast(context, 'Merged: $added new songs added');
+                  if (context.mounted)
+                    toast(context, 'Merged: $added new songs added');
                 }
                 break;
               case 'sortTitle':
               case 'sortArtist':
               case 'sortDuration':
                 PlaylistOps.sortBy(
-                    p, v == 'sortTitle' ? 'title' : v == 'sortArtist' ? 'artist' : 'duration');
+                    p,
+                    v == 'sortTitle'
+                        ? 'title'
+                        : v == 'sortArtist'
+                            ? 'artist'
+                            : 'duration');
                 await store.save();
                 setState(() {});
                 break;
@@ -1174,7 +1505,8 @@ class _UserPlaylistScreenState extends State<UserPlaylistScreen> {
                 final removed = PlaylistOps.dedupe(p);
                 await store.save();
                 setState(() {});
-                if (context.mounted) toast(context, 'Removed $removed duplicates');
+                if (context.mounted)
+                  toast(context, 'Removed $removed duplicates');
                 break;
               case 'public':
                 p.isPublic = !p.isPublic;
@@ -1188,8 +1520,9 @@ class _UserPlaylistScreenState extends State<UserPlaylistScreen> {
                 await _export(false);
                 break;
               case 'share':
-                await SharePlus.instance.share(ShareParams(text:
-                    '🎵 ${p.name} (${p.tracks.length} songs) on SabiPlay Music\n${p.tracks.take(10).map((t) => '• ${t.title} — ${t.artist}').join('\n')}'));
+                await SharePlus.instance.share(ShareParams(
+                    text:
+                        '🎵 ${p.name} (${p.tracks.length} songs) on SabiPlay Music\n${p.tracks.take(10).map((t) => '• ${t.title} — ${t.artist}').join('\n')}'));
                 break;
               case 'delete':
                 final ok = await showDialog<bool>(
@@ -1198,8 +1531,12 @@ class _UserPlaylistScreenState extends State<UserPlaylistScreen> {
                     title: Text('Delete "${p.name}"?'),
                     content: const Text('This cannot be undone.'),
                     actions: [
-                      TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-                      FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
+                      TextButton(
+                          onPressed: () => Navigator.pop(ctx, false),
+                          child: const Text('Cancel')),
+                      FilledButton(
+                          onPressed: () => Navigator.pop(ctx, true),
+                          child: const Text('Delete')),
                     ],
                   ),
                 );
@@ -1212,21 +1549,31 @@ class _UserPlaylistScreenState extends State<UserPlaylistScreen> {
           },
           itemBuilder: (_) => [
             const PopupMenuItem(value: 'rename', child: Text('Rename')),
-            const PopupMenuItem(value: 'describe', child: Text('Edit description')),
-            const PopupMenuItem(value: 'artwork', child: Text('Change artwork')),
+            const PopupMenuItem(
+                value: 'describe', child: Text('Edit description')),
+            const PopupMenuItem(
+                value: 'artwork', child: Text('Change artwork')),
             const PopupMenuItem(value: 'duplicate', child: Text('Duplicate')),
-            const PopupMenuItem(value: 'merge', child: Text('Merge another playlist in')),
-            const PopupMenuItem(value: 'sortTitle', child: Text('Sort by title')),
-            const PopupMenuItem(value: 'sortArtist', child: Text('Sort by artist')),
-            const PopupMenuItem(value: 'sortDuration', child: Text('Sort by duration')),
-            const PopupMenuItem(value: 'dedupe', child: Text('Remove duplicates')),
+            const PopupMenuItem(
+                value: 'merge', child: Text('Merge another playlist in')),
+            const PopupMenuItem(
+                value: 'sortTitle', child: Text('Sort by title')),
+            const PopupMenuItem(
+                value: 'sortArtist', child: Text('Sort by artist')),
+            const PopupMenuItem(
+                value: 'sortDuration', child: Text('Sort by duration')),
+            const PopupMenuItem(
+                value: 'dedupe', child: Text('Remove duplicates')),
             PopupMenuItem(
                 value: 'public',
-                child: Text(p.isPublic ? 'Make private' : 'Make public (shareable)')),
-            const PopupMenuItem(value: 'exportJson', child: Text('Export JSON')),
+                child: Text(
+                    p.isPublic ? 'Make private' : 'Make public (shareable)')),
+            const PopupMenuItem(
+                value: 'exportJson', child: Text('Export JSON')),
             const PopupMenuItem(value: 'exportCsv', child: Text('Export CSV')),
             const PopupMenuItem(value: 'share', child: Text('Share playlist')),
-            const PopupMenuItem(value: 'delete', child: Text('Delete playlist')),
+            const PopupMenuItem(
+                value: 'delete', child: Text('Delete playlist')),
           ],
         ),
       ]),
@@ -1234,7 +1581,8 @@ class _UserPlaylistScreenState extends State<UserPlaylistScreen> {
         Padding(
           padding: const EdgeInsets.all(20),
           child: Column(children: [
-            Artwork(url: p.cover, size: 190, radius: 22, icon: Icons.queue_music),
+            Artwork(
+                url: p.cover, size: 190, radius: 22, icon: Icons.queue_music),
             const SizedBox(height: 16),
             Text(p.name,
                 textAlign: TextAlign.center,
@@ -1244,15 +1592,19 @@ class _UserPlaylistScreenState extends State<UserPlaylistScreen> {
                     ?.copyWith(fontWeight: FontWeight.w900)),
             if (p.description.isNotEmpty)
               Text(p.description,
-                  textAlign: TextAlign.center, style: TextStyle(color: Colors.grey.shade500)),
-            Text('${p.tracks.length} songs • ${p.isPublic ? 'Public' : 'Private'}',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.grey.shade500)),
+            Text(
+                '${p.tracks.length} songs • ${p.isPublic ? 'Public' : 'Private'}',
                 style: TextStyle(color: Colors.grey.shade500)),
             const SizedBox(height: 16),
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
               FilledButton.icon(
                 icon: const Icon(Icons.play_arrow),
                 label: const Text('Play'),
-                onPressed: p.tracks.isEmpty ? null : () => player.playTracks(p.tracks, 0),
+                onPressed: p.tracks.isEmpty
+                    ? null
+                    : () => player.playTracks(p.tracks, 0),
               ),
               const SizedBox(width: 10),
               FilledButton.tonalIcon(
@@ -1272,7 +1624,8 @@ class _UserPlaylistScreenState extends State<UserPlaylistScreen> {
           const EmptyState(
               icon: Icons.queue_music,
               title: 'No songs yet',
-              message: 'Use "Add to playlist" on any song to fill this playlist.')
+              message:
+                  'Use "Add to playlist" on any song to fill this playlist.')
         else
           ReorderableListView.builder(
             shrinkWrap: true,
@@ -1314,7 +1667,10 @@ class _UserPlaylistScreenState extends State<UserPlaylistScreen> {
 class LibraryScreen extends StatelessWidget {
   final VoidCallback onOpenMigration;
   final VoidCallback onOpenDownloads;
-  const LibraryScreen({super.key, required this.onOpenMigration, required this.onOpenDownloads});
+  const LibraryScreen(
+      {super.key,
+      required this.onOpenMigration,
+      required this.onOpenDownloads});
 
   Future<void> _createPlaylist(BuildContext context) async {
     final name = await promptText(context, 'New playlist', 'Playlist name');
@@ -1358,18 +1714,22 @@ class LibraryScreen extends StatelessWidget {
         ListTile(
           leading: store.googlePhotoUrl != null
               ? CircleAvatar(
-                  radius: 26, backgroundImage: NetworkImage(store.googlePhotoUrl!))
+                  radius: 26,
+                  backgroundImage: NetworkImage(store.googlePhotoUrl!))
               : CircleAvatar(
                   radius: 26,
                   backgroundColor: kAccent,
                   child: Text(
                     (store.googleName ?? 'S').characters.first.toUpperCase(),
                     style: const TextStyle(
-                        color: Colors.white, fontWeight: FontWeight.w900, fontSize: 20),
+                        color: Colors.white,
+                        fontWeight: FontWeight.w900,
+                        fontSize: 20),
                   ),
                 ),
           title: Text(store.googleName ?? 'Not signed in',
-              style: const TextStyle(fontFamily: 'Roboto', fontWeight: FontWeight.w800)),
+              style: const TextStyle(
+                  fontFamily: 'Roboto', fontWeight: FontWeight.w800)),
           subtitle: Text(store.googleEmail ??
               'Sign in with Google in Settings to see your profile'),
         ),
@@ -1382,33 +1742,40 @@ class LibraryScreen extends StatelessWidget {
                 borderRadius: BorderRadius.circular(14), color: kAccent),
             child: const Icon(Icons.favorite, color: Colors.white),
           ),
-          title: const Text('Liked Songs', style: TextStyle(fontWeight: FontWeight.w700)),
+          title: const Text('Liked Songs',
+              style: TextStyle(fontWeight: FontWeight.w700)),
           subtitle: Text('${store.liked.length} songs'),
           onTap: () => Navigator.push(
               context,
               MaterialPageRoute(
-                  builder: (_) => TrackListScreen(title: 'Liked Songs', tracks: store.liked))),
+                  builder: (_) => TrackListScreen(
+                      title: 'Liked Songs', tracks: store.liked))),
         ),
         ListTile(
           leading: const Artwork(size: 52, icon: Icons.download_done),
-          title: const Text('Downloads / Offline', style: TextStyle(fontWeight: FontWeight.w700)),
-          subtitle: Text('${store.localTracks.length} local songs • plays without internet'),
+          title: const Text('Downloads / Offline',
+              style: TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text(
+              '${store.localTracks.length} local songs • plays without internet'),
           onTap: onOpenDownloads,
         ),
         ListTile(
           leading: const Artwork(size: 52, icon: Icons.history),
-          title: const Text('Listening history', style: TextStyle(fontWeight: FontWeight.w700)),
+          title: const Text('Listening history',
+              style: TextStyle(fontWeight: FontWeight.w700)),
           subtitle: Text('${store.history.length} recent songs'),
           onTap: () => Navigator.push(
               context,
               MaterialPageRoute(
-                  builder: (_) =>
-                      TrackListScreen(title: 'Listening history', tracks: store.history))),
+                  builder: (_) => TrackListScreen(
+                      title: 'Listening history', tracks: store.history))),
         ),
         ListTile(
           leading: const Artwork(size: 52, icon: Icons.swap_horiz),
-          title: const Text('Import / migrate library', style: TextStyle(fontWeight: FontWeight.w700)),
-          subtitle: const Text('YouTube playlist, Deezer playlist, Takeout, CSV/JSON'),
+          title: const Text('Import / migrate library',
+              style: TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: const Text(
+              'YouTube playlist, Deezer playlist, Takeout, CSV/JSON'),
           onTap: onOpenMigration,
         ),
         if (store.savedAlbums.isNotEmpty) ...[
@@ -1449,13 +1816,16 @@ class LibraryScreen extends StatelessWidget {
           const EmptyState(
               icon: Icons.queue_music,
               title: 'No playlists yet',
-              message: 'Create one, or import your library from YouTube Music / Deezer.')
+              message:
+                  'Create one, or import your library from YouTube Music / Deezer.')
         else
           for (final p in store.playlists)
             ListTile(
               leading: Artwork(url: p.cover, size: 52, icon: Icons.queue_music),
-              title: Text(p.name, style: const TextStyle(fontWeight: FontWeight.w700)),
-              subtitle: Text('${p.tracks.length} songs${p.isPublic ? ' • Public' : ''}'),
+              title: Text(p.name,
+                  style: const TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: Text(
+                  '${p.tracks.length} songs${p.isPublic ? ' • Public' : ''}'),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => pushUserPlaylist(context, p),
             ),
@@ -1510,7 +1880,8 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
         builder: (context, _) => ListView(children: [
           Padding(
             padding: const EdgeInsets.all(20),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('Your offline library',
                   style: Theme.of(context)
                       .textTheme
@@ -1527,7 +1898,8 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                 builder: (context, snap) => Row(children: [
                   Icon(Icons.storage, color: kAccent2),
                   const SizedBox(width: 8),
-                  Text('Storage used: ${fmtBytes(snap.data ?? 0)} • ${store.localTracks.length} songs'),
+                  Text(
+                      'Storage used: ${fmtBytes(snap.data ?? 0)} • ${store.localTracks.length} songs'),
                 ]),
               ),
               const SizedBox(height: 16),
@@ -1535,7 +1907,9 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                 FilledButton.icon(
                   icon: _busy
                       ? const SizedBox(
-                          width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2))
                       : const Icon(Icons.add),
                   label: const Text('Import audio files'),
                   onPressed: _busy ? null : _import,
@@ -1550,7 +1924,8 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                   label: const Text('Play all offline'),
                   onPressed: store.localTracks.isEmpty
                       ? null
-                      : () => openPlayerQueue?.call(context, store.localTracks, 0),
+                      : () =>
+                          openPlayerQueue?.call(context, store.localTracks, 0),
                 ),
               ]),
               const SizedBox(height: 20),
@@ -1616,7 +1991,8 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                     DownloadState.cancelled => Icons.cancel_outlined,
                     _ => Icons.downloading,
                   }),
-                  title: Text(task.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  title: Text(task.title,
+                      maxLines: 1, overflow: TextOverflow.ellipsis),
                   subtitle: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -1653,7 +2029,8 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
             const EmptyState(
                 icon: Icons.download_done,
                 title: 'No offline songs yet',
-                message: 'Import music files from your phone or computer to listen without internet.')
+                message:
+                    'Import music files from your phone or computer to listen without internet.')
           else
             for (var i = 0; i < store.localTracks.length; i++)
               TrackTile(
@@ -1664,7 +2041,8 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                   icon: const Icon(Icons.delete_outline),
                   onPressed: () async {
                     await store.deleteLocal(store.localTracks[i]);
-                    if (context.mounted) toast(context, 'Removed from offline library');
+                    if (context.mounted)
+                      toast(context, 'Removed from offline library');
                   },
                 ),
               ),

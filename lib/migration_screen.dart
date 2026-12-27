@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'matcher.dart';
 import 'models.dart';
 import 'services.dart';
+import 'settings_screen.dart' show googleSignIn;
 import 'widgets.dart';
 
 /// Library migration wizard: bring playlists in from YouTube (Data API with
@@ -35,7 +36,8 @@ class _MigrationScreenState extends State<MigrationScreen> {
     final unique = <ImportedItem>[];
     var dupes = 0;
     for (final it in items) {
-      final key = '${normalizeForMatch(it.title)}|${normalizeForMatch(it.artist)}';
+      final key =
+          '${normalizeForMatch(it.title)}|${normalizeForMatch(it.artist)}';
       if (seen.add(key)) {
         unique.add(it);
       } else {
@@ -83,7 +85,10 @@ class _MigrationScreenState extends State<MigrationScreen> {
     if (path == null) return;
     final text = await File(path).readAsString();
     final items = parseImportText(text);
-    final base = path.split(Platform.pathSeparator).last.replaceAll(RegExp(r'\.[^.]+$'), '');
+    final base = path
+        .split(Platform.pathSeparator)
+        .last
+        .replaceAll(RegExp(r'\.[^.]+$'), '');
     await _runMatching(items, 'Imported: $base');
   }
 
@@ -91,7 +96,8 @@ class _MigrationScreenState extends State<MigrationScreen> {
     final url = _urlController.text.trim();
     if (url.isEmpty) return;
     // Deezer playlist URL / ID
-    final deezerMatch = RegExp(r'deezer\.com/(?:\w+/)?playlist/(\d+)').firstMatch(url);
+    final deezerMatch =
+        RegExp(r'deezer\.com/(?:\w+/)?playlist/(\d+)').firstMatch(url);
     final bareId = RegExp(r'^\d+$').firstMatch(url);
     if (deezerMatch != null || bareId != null) {
       final id = int.parse(deezerMatch?.group(1) ?? url);
@@ -103,7 +109,9 @@ class _MigrationScreenState extends State<MigrationScreen> {
         final meta = await deezer.playlist(id);
         final tracks = await deezer.playlistTracks(id);
         await store.createPlaylist(meta.title,
-            tracks: tracks, artworkUrl: meta.artworkUrl, description: 'Imported from Deezer');
+            tracks: tracks,
+            artworkUrl: meta.artworkUrl,
+            description: 'Imported from Deezer');
         setState(() {
           _step = 3;
           _status = 'Imported "${meta.title}" with ${tracks.length} songs.';
@@ -114,14 +122,15 @@ class _MigrationScreenState extends State<MigrationScreen> {
       }
       return;
     }
-    // YouTube playlist URL / ID (needs user's Data API key)
+    // YouTube playlist URL / ID (Google login token, or optional API key)
     final ytMatch = RegExp(r'[?&]list=([\w-]+)').firstMatch(url);
-    final ytId = ytMatch?.group(1) ?? (RegExp(r'^(PL|UU|OL|RD)[\w-]+$').hasMatch(url) ? url : null);
+    final ytId = ytMatch?.group(1) ??
+        (RegExp(r'^(PL|UU|OL|RD)[\w-]+$').hasMatch(url) ? url : null);
     if (ytId != null) {
       final yt = youtubeCatalog;
       if (yt == null) {
         toast(context,
-            'Add your free YouTube Data API key in Settings first (guide in API_CONFIG_GUIDE).');
+            'Sign in with Google first (Profile) — no API key needed.');
         return;
       }
       setState(() {
@@ -137,7 +146,66 @@ class _MigrationScreenState extends State<MigrationScreen> {
       }
       return;
     }
-    toast(context, 'Paste a YouTube playlist link, a Deezer playlist link, or a playlist ID.');
+    toast(context,
+        'Paste a YouTube playlist link, a Deezer playlist link, or a playlist ID.');
+  }
+
+  Future<void> _importLiked() async {
+    final yt = youtubeCatalog;
+    if (yt == null) return;
+    setState(() {
+      _step = 1;
+      _status = 'Fetching your Liked Music…';
+    });
+    try {
+      final items = await yt.likedMusic();
+      await _runMatching(items, 'Liked Music (YouTube)');
+    } catch (e) {
+      setState(() => _step = 0);
+      if (mounted) toast(context, 'Liked Music import failed: $e');
+    }
+  }
+
+  Future<void> _importMyPlaylists() async {
+    final yt = youtubeCatalog;
+    if (yt == null) return;
+    try {
+      final playlists = await yt.myPlaylists();
+      if (!mounted) return;
+      if (playlists.isEmpty) {
+        toast(context, 'No playlists found on your YouTube account.');
+        return;
+      }
+      final chosen = await showModalBottomSheet<RemotePlaylist>(
+        context: context,
+        showDragHandle: true,
+        builder: (ctx) => SafeArea(
+          child: ListView(shrinkWrap: true, children: [
+            const ListTile(
+                title: Text('Your YouTube playlists',
+                    style: TextStyle(fontWeight: FontWeight.w800))),
+            for (final p in playlists)
+              ListTile(
+                leading: Artwork(
+                    url: p.artworkUrl, size: 48, icon: Icons.queue_music),
+                title: Text(p.title),
+                subtitle: Text('${p.trackCount} songs'),
+                onTap: () => Navigator.pop(ctx, p),
+              ),
+          ]),
+        ),
+      );
+      if (chosen?.youtubePlaylistId == null) return;
+      setState(() {
+        _step = 1;
+        _status = 'Fetching "${chosen!.title}"…';
+      });
+      final items = await yt.playlistItems(chosen!.youtubePlaylistId!);
+      await _runMatching(items, chosen.title);
+    } catch (e) {
+      setState(() => _step = 0);
+      if (mounted) toast(context, 'Playlist import failed: $e');
+    }
   }
 
   Future<void> _save() async {
@@ -147,14 +215,18 @@ class _MigrationScreenState extends State<MigrationScreen> {
       final t = _results[i].track;
       if (t != null && ids.add(t.id)) tracks.add(t);
     }
-    final name = await promptText(context, 'Save imported playlist', 'Playlist name',
+    final name = await promptText(
+        context, 'Save imported playlist', 'Playlist name',
         initial: _playlistName);
     if (name == null) return;
-    await store.createPlaylist(name.trim().isEmpty ? _playlistName : name.trim(),
-        tracks: tracks, description: 'Imported with SabiPlay migration');
+    await store.createPlaylist(
+        name.trim().isEmpty ? _playlistName : name.trim(),
+        tracks: tracks,
+        description: 'Imported with SabiPlay migration');
     setState(() {
       _step = 3;
-      _status = 'Saved "${name.trim()}" with ${tracks.length} songs to your library.';
+      _status =
+          'Saved "${name.trim()}" with ${tracks.length} songs to your library.';
     });
   }
 
@@ -174,7 +246,10 @@ class _MigrationScreenState extends State<MigrationScreen> {
   Widget _sourceStep(BuildContext context) {
     return ListView(padding: const EdgeInsets.all(20), children: [
       Text('Bring your music with you',
-          style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w900)),
+          style: Theme.of(context)
+              .textTheme
+              .headlineSmall
+              ?.copyWith(fontWeight: FontWeight.w900)),
       const SizedBox(height: 8),
       Text(
         'Google does not offer an official API for your private YouTube Music library, so SabiPlay imports through legitimate routes and matches every song against the catalog. You review everything before it is saved.',
@@ -185,22 +260,65 @@ class _MigrationScreenState extends State<MigrationScreen> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         child: Padding(
           padding: const EdgeInsets.all(16),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('My YouTube library',
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+            const SizedBox(height: 6),
+            Text(
+              store.googleEmail == null
+                  ? 'Sign in with Google to import your playlists and Liked Music directly — no API key to paste.'
+                  : 'Signed in as ${store.googleEmail}. Import your playlists and Liked Music.',
+              style: TextStyle(color: Colors.grey.shade500, fontSize: 13),
+            ),
+            const SizedBox(height: 12),
+            Wrap(spacing: 10, runSpacing: 10, children: [
+              if (store.googleEmail == null)
+                FilledButton.icon(
+                    icon: const Icon(Icons.login),
+                    label: const Text('Sign in with Google'),
+                    onPressed: () async {
+                      await googleSignIn(context);
+                      if (mounted) setState(() {});
+                    })
+              else ...[
+                FilledButton.icon(
+                    icon: const Icon(Icons.favorite),
+                    label: const Text('Import Liked Music'),
+                    onPressed: _importLiked),
+                FilledButton.tonalIcon(
+                    icon: const Icon(Icons.queue_music),
+                    label: const Text('Import my playlists'),
+                    onPressed: _importMyPlaylists),
+              ],
+            ]),
+          ]),
+        ),
+      ),
+      const SizedBox(height: 16),
+      Card(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const Text('Playlist link or ID',
                 style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
             const SizedBox(height: 6),
             Text(
-              'YouTube playlist (needs your free Data API key in Settings) or Deezer playlist (no key needed).',
+              'YouTube playlist (sign in with Google, no API key) or Deezer playlist (guest, no account).',
               style: TextStyle(color: Colors.grey.shade500, fontSize: 13),
             ),
             const SizedBox(height: 12),
             TextField(
               controller: _urlController,
               decoration: InputDecoration(
-                hintText: 'https://youtube.com/playlist?list=… or deezer.com/playlist/…',
+                hintText:
+                    'https://youtube.com/playlist?list=… or deezer.com/playlist/…',
                 filled: true,
                 border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+                    borderRadius: BorderRadius.circular(16),
+                    borderSide: BorderSide.none),
               ),
             ),
             const SizedBox(height: 12),
@@ -216,7 +334,8 @@ class _MigrationScreenState extends State<MigrationScreen> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         child: Padding(
           padding: const EdgeInsets.all(16),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const Text('Google Takeout / CSV / JSON file',
                 style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
             const SizedBox(height: 6),
@@ -237,8 +356,10 @@ class _MigrationScreenState extends State<MigrationScreen> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         child: const Padding(
           padding: EdgeInsets.all(16),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('What gets matched?', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('What gets matched?',
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
             SizedBox(height: 6),
             Text(
               'Each imported song is matched to the catalog for artwork, metadata and lyrics. Full songs play through the official YouTube player. Unmatched songs are listed for you — nothing is silently dropped.',
@@ -258,7 +379,8 @@ class _MigrationScreenState extends State<MigrationScreen> {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           const CircularProgressIndicator(),
           const SizedBox(height: 24),
-          LinearProgressIndicator(value: _progress > 0 ? _progress : null, color: kAccent),
+          LinearProgressIndicator(
+              value: _progress > 0 ? _progress : null, color: kAccent),
           const SizedBox(height: 16),
           Text(_status, textAlign: TextAlign.center),
         ]),
@@ -274,8 +396,10 @@ class _MigrationScreenState extends State<MigrationScreen> {
         padding: const EdgeInsets.all(20),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('Review your import',
-              style:
-                  Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w900)),
+              style: Theme.of(context)
+                  .textTheme
+                  .headlineSmall
+                  ?.copyWith(fontWeight: FontWeight.w900)),
           const SizedBox(height: 8),
           Wrap(spacing: 8, children: [
             Chip(
@@ -294,7 +418,8 @@ class _MigrationScreenState extends State<MigrationScreen> {
                 onPressed: _selected.isEmpty ? null : _save),
             const SizedBox(width: 10),
             TextButton(
-                onPressed: () => setState(() => _step = 0), child: const Text('Start over')),
+                onPressed: () => setState(() => _step = 0),
+                child: const Text('Start over')),
           ]),
         ]),
       ),
@@ -306,7 +431,8 @@ class _MigrationScreenState extends State<MigrationScreen> {
             if (!r.matched) {
               return ListTile(
                 leading: Icon(Icons.help_outline, color: kAccent),
-                title: Text(r.item.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                title: Text(r.item.title,
+                    maxLines: 1, overflow: TextOverflow.ellipsis),
                 subtitle: Text('${r.item.artist} • No confident match found',
                     maxLines: 1, overflow: TextOverflow.ellipsis),
               );
@@ -321,7 +447,8 @@ class _MigrationScreenState extends State<MigrationScreen> {
                 }
               }),
               secondary: Artwork(url: r.track!.artworkUrl, size: 48),
-              title: Text(r.track!.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+              title: Text(r.track!.title,
+                  maxLines: 1, overflow: TextOverflow.ellipsis),
               subtitle: Text(
                   '${r.track!.artist} • ${(r.score * 100).round()}% match',
                   maxLines: 1,

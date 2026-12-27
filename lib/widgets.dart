@@ -9,8 +9,8 @@ import 'player.dart';
 import 'services.dart';
 
 /// User-customizable accent colour (Settings > Customize).
-Color get kAccent => Color(
-    (store.dynamicAccent && store.dynamicAccentValue != null)
+Color get kAccent =>
+    Color((store.dynamicAccent && store.dynamicAccentValue != null)
         ? store.dynamicAccentValue!
         : store.accentColor);
 const kAccent2 = Color(0xFF14D8C4); // teal
@@ -42,7 +42,10 @@ void Function(BuildContext, List<Track>, int)? openPlayerQueue;
 
 void toast(BuildContext context, String msg) {
   ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(content: Text(msg), behavior: SnackBarBehavior.floating, duration: const Duration(seconds: 2)),
+    SnackBar(
+        content: Text(msg),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 2)),
   );
 }
 
@@ -51,7 +54,12 @@ class Artwork extends StatelessWidget {
   final double size;
   final double radius;
   final IconData icon;
-  const Artwork({super.key, this.url, this.size = 56, this.radius = 12, this.icon = Icons.music_note});
+  const Artwork(
+      {super.key,
+      this.url,
+      this.size = 56,
+      this.radius = 12,
+      this.icon = Icons.music_note});
   @override
   Widget build(BuildContext context) {
     Widget placeholder = Container(
@@ -64,10 +72,30 @@ class Artwork extends StatelessWidget {
       child: Icon(icon, color: kAccent, size: size * 0.45),
     );
     if (url == null || url!.isEmpty) return placeholder;
+    // Decode at display size (no full-res jank) and fade in like a native
+    // app; local art via FileImage, never synchronous byte reads in build.
+    final px = (size * MediaQuery.devicePixelRatioOf(context)).round();
+    Widget fade(Widget child, int? frame, bool sync) => AnimatedOpacity(
+          opacity: frame == null && !sync ? 0 : 1,
+          duration: Motion.fast,
+          child: child,
+        );
     final img = url!.startsWith('http')
-        ? Image.network(url!, width: size, height: size, fit: BoxFit.cover,
+        ? Image.network(url!,
+            width: size,
+            height: size,
+            fit: BoxFit.cover,
+            cacheWidth: px,
+            cacheHeight: px,
+            frameBuilder: (c, child, frame, sync) =>
+                Stack(children: [placeholder, fade(child, frame, sync)]),
             errorBuilder: (_, __, ___) => placeholder)
-        : Image.memory(File(url!).readAsBytesSync(), width: size, height: size, fit: BoxFit.cover,
+        : Image.file(File(url!),
+            width: size,
+            height: size,
+            fit: BoxFit.cover,
+            cacheWidth: px,
+            cacheHeight: px,
             errorBuilder: (_, __, ___) => placeholder);
     return ClipRRect(borderRadius: BorderRadius.circular(radius), child: img);
   }
@@ -77,7 +105,8 @@ class SectionHeader extends StatelessWidget {
   final String title;
   final String? subtitle;
   final VoidCallback? onSeeAll;
-  const SectionHeader({super.key, required this.title, this.subtitle, this.onSeeAll});
+  const SectionHeader(
+      {super.key, required this.title, this.subtitle, this.onSeeAll});
   @override
   Widget build(BuildContext context) {
     return Padding(
@@ -85,19 +114,28 @@ class SectionHeader extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(title, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title,
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleLarge
+                      ?.copyWith(fontWeight: FontWeight.w800)),
               if (subtitle != null)
-                Text(subtitle!, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.grey)),
+                Text(subtitle!,
+                    style: Theme.of(context)
+                        .textTheme
+                        .bodySmall
+                        ?.copyWith(color: Colors.grey)),
             ]),
           ),
-          if (onSeeAll != null) TextButton(onPressed: onSeeAll, child: const Text('See all')),
+          if (onSeeAll != null)
+            TextButton(onPressed: onSeeAll, child: const Text('See all')),
         ],
       ),
     );
   }
 }
-
 
 Future<void> showAddToPlaylist(BuildContext context, Track track) async {
   await showModalBottomSheet(
@@ -105,13 +143,16 @@ Future<void> showAddToPlaylist(BuildContext context, Track track) async {
     showDragHandle: true,
     builder: (ctx) => SafeArea(
       child: Column(mainAxisSize: MainAxisSize.min, children: [
-        const ListTile(title: Text('Add to playlist', style: TextStyle(fontWeight: FontWeight.w800))),
+        const ListTile(
+            title: Text('Add to playlist',
+                style: TextStyle(fontWeight: FontWeight.w800))),
         ListTile(
           leading: Icon(Icons.add_circle, color: kAccent),
           title: const Text('New playlist'),
           onTap: () async {
             Navigator.pop(ctx);
-            final name = await promptText(context, 'New playlist', 'Playlist name');
+            final name =
+                await promptText(context, 'New playlist', 'Playlist name');
             if (name != null && name.trim().isNotEmpty) {
               final p = await store.createPlaylist(name.trim());
               await store.addToPlaylist(p, track);
@@ -125,14 +166,19 @@ Future<void> showAddToPlaylist(BuildContext context, Track track) async {
             children: [
               for (final p in store.playlists)
                 ListTile(
-                  leading: Artwork(url: p.cover, size: 44, icon: Icons.queue_music),
+                  leading:
+                      Artwork(url: p.cover, size: 44, icon: Icons.queue_music),
                   title: Text(p.name),
                   subtitle: Text('${p.tracks.length} songs'),
                   onTap: () async {
                     final added = await store.addToPlaylist(p, track);
                     if (ctx.mounted) Navigator.pop(ctx);
                     if (context.mounted) {
-                      toast(context, added ? 'Added to ${p.name}' : 'Already in ${p.name}');
+                      toast(
+                          context,
+                          added
+                              ? 'Added to ${p.name}'
+                              : 'Already in ${p.name}');
                     }
                   },
                 ),
@@ -151,10 +197,16 @@ Future<String?> promptText(BuildContext context, String title, String hint,
     context: context,
     builder: (ctx) => AlertDialog(
       title: Text(title),
-      content: TextField(controller: c, autofocus: true, decoration: InputDecoration(hintText: hint)),
+      content: TextField(
+          controller: c,
+          autofocus: true,
+          decoration: InputDecoration(hintText: hint)),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-        FilledButton(onPressed: () => Navigator.pop(ctx, c.text), child: const Text('Save')),
+        TextButton(
+            onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+        FilledButton(
+            onPressed: () => Navigator.pop(ctx, c.text),
+            child: const Text('Save')),
       ],
     ),
   );
@@ -169,7 +221,8 @@ void showTrackMenu(BuildContext context, Track t) {
         ListTile(
           leading: Artwork(url: t.artworkUrl, size: 48),
           title: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-          subtitle: Text(t.artist, maxLines: 1, overflow: TextOverflow.ellipsis),
+          subtitle:
+              Text(t.artist, maxLines: 1, overflow: TextOverflow.ellipsis),
           trailing: null,
         ),
         const Divider(height: 1),
@@ -205,7 +258,8 @@ void showTrackMenu(BuildContext context, Track t) {
           ),
         ],
         ListTile(
-          leading: Icon(store.isLiked(t) ? Icons.favorite : Icons.favorite_border,
+          leading: Icon(
+              store.isLiked(t) ? Icons.favorite : Icons.favorite_border,
               color: store.isLiked(t) ? kAccent : null),
           title: Text(store.isLiked(t) ? 'Remove from Liked Songs' : 'Like'),
           onTap: () async {
@@ -227,7 +281,8 @@ void showTrackMenu(BuildContext context, Track t) {
             title: const Text('Download for offline'),
             onTap: () {
               Navigator.pop(ctx);
-              downloadManager.add(t.downloadUrl!, title: t.title, artist: t.artist);
+              downloadManager.add(t.downloadUrl!,
+                  title: t.title, artist: t.artist);
               toast(context, 'Downloading for offline…');
             },
           ),
@@ -273,7 +328,8 @@ class TrackTile extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                      fontWeight: FontWeight.w600, color: isCurrent ? kAccent : null)),
+                      fontWeight: FontWeight.w600,
+                      color: isCurrent ? kAccent : null)),
             ),
             if (track.isLocal) ...[
               const SizedBox(width: 6),
@@ -291,11 +347,12 @@ class TrackTile extends StatelessWidget {
                       child: EqBars(playing: player.playing),
                     )
                   : IconButton(
-                icon: const Icon(Icons.more_vert),
+                      icon: const Icon(Icons.more_vert),
                       onPressed: () => showTrackMenu(context, track),
                     )),
           onTap: onTap ??
               () {
+                HapticFeedback.selectionClick();
                 if (queueContext != null && indexInQueue != null) {
                   openPlayerQueue?.call(context, queueContext!, indexInQueue!);
                 } else {
@@ -332,7 +389,10 @@ class MediaCard extends StatelessWidget {
       return SizedBox(
         width: 168,
         child: InkWell(
-          onTap: onTap,
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onTap();
+          },
           borderRadius: BorderRadius.circular(20),
           child: Padding(
             padding: const EdgeInsets.all(6),
@@ -355,23 +415,25 @@ class MediaCard extends StatelessWidget {
                 left: 12,
                 right: 12,
                 bottom: 10,
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontFamily: 'Roboto',
-                          color: Colors.white,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 15)),
-                  Text(subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                          fontFamily: 'Roboto',
-                          color: Colors.white.withValues(alpha: 0.75),
-                          fontSize: 12.5)),
-                ]),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontFamily: 'Roboto',
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 15)),
+                      Text(subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              fontFamily: 'Roboto',
+                              color: Colors.white.withValues(alpha: 0.75),
+                              fontSize: 12.5)),
+                    ]),
               ),
             ]),
           ),
@@ -381,17 +443,26 @@ class MediaCard extends StatelessWidget {
     return SizedBox(
       width: 152,
       child: InkWell(
-        onTap: onTap,
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
         borderRadius: BorderRadius.circular(20),
         child: Padding(
           padding: const EdgeInsets.all(6),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Artwork(url: artworkUrl, size: 140, radius: round ? 70 : 18, icon: icon),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Artwork(
+                url: artworkUrl,
+                size: 140,
+                radius: round ? 70 : 18,
+                icon: icon),
             const SizedBox(height: 8),
             Text(title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontFamily: 'Roboto', fontWeight: FontWeight.w700)),
+                style: const TextStyle(
+                    fontFamily: 'Roboto', fontWeight: FontWeight.w700)),
             Text(subtitle,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -439,10 +510,15 @@ class EmptyState extends StatelessWidget {
             Icon(icon, size: 64, color: Colors.grey.shade600),
             const SizedBox(height: 16),
             Text(title,
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+                style: Theme.of(context)
+                    .textTheme
+                    .titleLarge
+                    ?.copyWith(fontWeight: FontWeight.w800),
                 textAlign: TextAlign.center),
             const SizedBox(height: 8),
-            Text(message, textAlign: TextAlign.center, style: TextStyle(color: Colors.grey.shade500)),
+            Text(message,
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.grey.shade500)),
             if (actionLabel != null) ...[
               const SizedBox(height: 20),
               FilledButton(onPressed: onAction, child: Text(actionLabel!)),
@@ -486,64 +562,98 @@ class MiniPlayer extends StatelessWidget {
                 color: Theme.of(context)
                     .colorScheme
                     .surfaceContainerHigh
-                    .withValues(alpha: store.miniPlayerStyle == 'solid' ? 1.0 : 0.82),
+                    .withValues(
+                        alpha: store.miniPlayerStyle == 'solid' ? 1.0 : 0.82),
                 borderRadius: BorderRadius.circular(24),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(24),
-              onTap: () => openFullPlayer?.call(context),
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 8, 4, 8),
-                  child: Row(children: [
-                    Hero(tag: 'now-playing-artwork', child: Artwork(url: t.artworkUrl, size: 48, radius: 12)),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Row(children: [
-                          Flexible(
-                            child: Text(t.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontWeight: FontWeight.w700)),
-                          ),
-                        ]),
-                        ValueListenableBuilder<Duration?>(
-                      valueListenable: player.sleepRemaining,
-                      builder: (context, left, _) => Text(
-                        left != null
-                            ? '${t.artist} • Sleep ${left.inMinutes}:${(left.inSeconds % 60).toString().padLeft(2, '0')}'
-                            : t.artist,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: Colors.grey.shade500, fontSize: 12))),
-                      ]),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.skip_previous),
-                      onPressed: player.previous,
-                    ),
-                    IconButton(
-                      icon: PlayPauseIcon(playing: player.playing),
-                      onPressed: () => player.playing ? player.pause() : player.play(),
-                    ),
-                    IconButton(icon: const Icon(Icons.skip_next), onPressed: () => player.next()),
-                  ]),
-                ),
-                StreamBuilder<Duration>(
-                  stream: player.positionStream,
-                  builder: (context, snap) {
-                    final dur = player.duration?.inMilliseconds ?? 0;
-                    final pos = snap.data?.inMilliseconds ?? 0;
-                    return LinearProgressIndicator(
-                      value: dur > 0 ? (pos / dur).clamp(0.0, 1.0) : 0,
-                      minHeight: 2.5,
-                      color: kAccent,
-                      backgroundColor: Colors.white12,
-                    );
+                child: GestureDetector(
+                  // Native gesture: swipe mini-player left/right for next/prev.
+                  onHorizontalDragEnd: (d) {
+                    final v = d.primaryVelocity ?? 0;
+                    if (v < -250) {
+                      HapticFeedback.lightImpact();
+                      player.next();
+                    }
+                    if (v > 250) {
+                      HapticFeedback.lightImpact();
+                      player.previous();
+                    }
                   },
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(24),
+                    onTap: () => openFullPlayer?.call(context),
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(10, 8, 4, 8),
+                        child: Row(children: [
+                          Hero(
+                              tag: 'now-playing-artwork',
+                              child: Artwork(
+                                  url: t.artworkUrl, size: 48, radius: 12)),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(children: [
+                                    Flexible(
+                                      child: Text(t.title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.w700)),
+                                    ),
+                                  ]),
+                                  ValueListenableBuilder<Duration?>(
+                                      valueListenable: player.sleepRemaining,
+                                      builder: (context, left, _) => Text(
+                                          left != null
+                                              ? '${t.artist} • Sleep ${left.inMinutes}:${(left.inSeconds % 60).toString().padLeft(2, '0')}'
+                                              : t.artist,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                              color: Colors.grey.shade500,
+                                              fontSize: 12))),
+                                ]),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.skip_previous),
+                            onPressed: () {
+                              HapticFeedback.lightImpact();
+                              player.previous();
+                            },
+                          ),
+                          IconButton(
+                            icon: PlayPauseIcon(playing: player.playing),
+                            onPressed: () {
+                              HapticFeedback.mediumImpact();
+                              player.playing ? player.pause() : player.play();
+                            },
+                          ),
+                          IconButton(
+                              icon: const Icon(Icons.skip_next),
+                              onPressed: () {
+                                HapticFeedback.lightImpact();
+                                player.next();
+                              }),
+                        ]),
+                      ),
+                      StreamBuilder<Duration>(
+                        stream: player.positionStream,
+                        builder: (context, snap) {
+                          final dur = player.duration?.inMilliseconds ?? 0;
+                          final pos = snap.data?.inMilliseconds ?? 0;
+                          return LinearProgressIndicator(
+                            value: dur > 0 ? (pos / dur).clamp(0.0, 1.0) : 0,
+                            minHeight: 2.5,
+                            color: kAccent,
+                            backgroundColor: Colors.white12,
+                          );
+                        },
+                      ),
+                    ]),
+                  ),
                 ),
-              ]),
-            ),
               ),
             ),
           ),
@@ -562,9 +672,9 @@ class EqBars extends StatefulWidget {
 }
 
 class _EqBarsState extends State<EqBars> with SingleTickerProviderStateMixin {
-  late final AnimationController _c =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 900))
-        ..repeat(reverse: true);
+  late final AnimationController _c = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 900))
+    ..repeat(reverse: true);
   @override
   void dispose() {
     _c.dispose();
@@ -601,15 +711,16 @@ class Shimmer extends StatefulWidget {
   final double width;
   final double height;
   final double radius;
-  const Shimmer({super.key, required this.width, required this.height, this.radius = 18});
+  const Shimmer(
+      {super.key, required this.width, required this.height, this.radius = 18});
   @override
   State<Shimmer> createState() => _ShimmerState();
 }
 
 class _ShimmerState extends State<Shimmer> with SingleTickerProviderStateMixin {
-  late final AnimationController _c =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 1200))
-        ..repeat();
+  late final AnimationController _c = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 1200))
+    ..repeat();
   @override
   void dispose() {
     _c.dispose();
@@ -623,8 +734,8 @@ class _ShimmerState extends State<Shimmer> with SingleTickerProviderStateMixin {
       return Container(
           width: widget.width,
           height: widget.height,
-          decoration:
-              BoxDecoration(color: base, borderRadius: BorderRadius.circular(widget.radius)));
+          decoration: BoxDecoration(
+              color: base, borderRadius: BorderRadius.circular(widget.radius)));
     }
     return AnimatedBuilder(
       animation: _c,
@@ -656,13 +767,15 @@ class SkeletonRow extends StatelessWidget {
             for (var i = 0; i < 4; i++)
               const Padding(
                 padding: EdgeInsets.only(right: 14),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Shimmer(width: 140, height: 140),
-                  SizedBox(height: 10),
-                  Shimmer(width: 110, height: 14, radius: 7),
-                  SizedBox(height: 6),
-                  Shimmer(width: 80, height: 12, radius: 6),
-                ]),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Shimmer(width: 140, height: 140),
+                      SizedBox(height: 10),
+                      Shimmer(width: 110, height: 14, radius: 7),
+                      SizedBox(height: 6),
+                      Shimmer(width: 80, height: 12, radius: 6),
+                    ]),
               ),
           ],
         ),
@@ -678,8 +791,8 @@ class PlayPauseIcon extends StatelessWidget {
   Widget build(BuildContext context) => AnimatedSwitcher(
         duration: Motion.fast,
         transitionBuilder: (child, anim) => ScaleTransition(
-          scale: Tween(begin: 0.7, end: 1.0).animate(
-              CurvedAnimation(parent: anim, curve: Motion.spring)),
+          scale: Tween(begin: 0.7, end: 1.0)
+              .animate(CurvedAnimation(parent: anim, curve: Motion.spring)),
           child: FadeTransition(opacity: anim, child: child),
         ),
         child: Icon(
@@ -704,7 +817,10 @@ class SlimCreditStrip extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surfaceContainerHigh.withValues(alpha: 0.6),
+              color: Theme.of(context)
+                  .colorScheme
+                  .surfaceContainerHigh
+                  .withValues(alpha: 0.6),
               borderRadius: BorderRadius.circular(16),
               border: Border.all(color: Colors.white10),
             ),
@@ -712,8 +828,12 @@ class SlimCreditStrip extends StatelessWidget {
               Icon(Icons.coffee, color: kAccent, size: 20),
               const SizedBox(width: 10),
               const Expanded(
-                child: Text('Built by Omotoso Omotayo Olawande — github.com/ola1de',
-                    style: TextStyle(fontFamily: 'Roboto', fontWeight: FontWeight.w600, fontSize: 12.5)),
+                child: Text(
+                    'Built by Omotoso Omotayo Olawande — github.com/ola1de',
+                    style: TextStyle(
+                        fontFamily: 'Roboto',
+                        fontWeight: FontWeight.w600,
+                        fontSize: 12.5)),
               ),
               const Icon(Icons.open_in_new, size: 16, color: Colors.grey),
             ]),
@@ -730,14 +850,31 @@ class CreditStrip extends StatefulWidget {
   State<CreditStrip> createState() => _CreditStripState();
 }
 
-class _CreditStripState extends State<CreditStrip> with SingleTickerProviderStateMixin {
+class _CreditStripState extends State<CreditStrip>
+    with SingleTickerProviderStateMixin {
   late final AnimationController _c =
-      AnimationController(vsync: this, duration: const Duration(seconds: 2))..repeat();
+      AnimationController(vsync: this, duration: const Duration(seconds: 2))
+        ..repeat();
 
   static const coins = [
-    ('BTC', '₿', 'bc1qylg5s8eta989ltn6ggyvrqfk0ptjztv3h5q3ty', Color(0xFFF7931A)),
-    ('ETH', 'Ξ', '0x158Fe4B4e1d0F456586fcFE4D2F1a7e64aF50185', Color(0xFF627EEA)),
-    ('BNB', '◆', '0x158Fe4B4e1d0F456586fcFE4D2F1a7e64aF50185', Color(0xFFF0B90B)),
+    (
+      'BTC',
+      '₿',
+      'bc1qylg5s8eta989ltn6ggyvrqfk0ptjztv3h5q3ty',
+      Color(0xFFF7931A)
+    ),
+    (
+      'ETH',
+      'Ξ',
+      '0x158Fe4B4e1d0F456586fcFE4D2F1a7e64aF50185',
+      Color(0xFF627EEA)
+    ),
+    (
+      'BNB',
+      '◆',
+      '0x158Fe4B4e1d0F456586fcFE4D2F1a7e64aF50185',
+      Color(0xFFF0B90B)
+    ),
   ];
 
   @override
@@ -765,12 +902,15 @@ class _CreditStripState extends State<CreditStrip> with SingleTickerProviderStat
           InkWell(
             onTap: () => launchUrl(Uri.parse('https://github.com/ola1de'),
                 mode: LaunchMode.externalApplication),
-            child: const Text('Built by Omotoso Omotayo Olawande — github.com/ola1de',
+            child: const Text(
+                'Built by Omotoso Omotayo Olawande — github.com/ola1de',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontFamily: 'Roboto', fontWeight: FontWeight.w700)),
+                style: TextStyle(
+                    fontFamily: 'Roboto', fontWeight: FontWeight.w700)),
           ),
           const SizedBox(height: 4),
-          Text('Free forever • No ads inserted by this app • Buy the builder a coffee:',
+          Text(
+              'Free forever • No ads inserted by this app • Buy the builder a coffee:',
               textAlign: TextAlign.center,
               style: TextStyle(color: Colors.grey.shade500, fontSize: 12)),
           const SizedBox(height: 12),
@@ -783,13 +923,15 @@ class _CreditStripState extends State<CreditStrip> with SingleTickerProviderStat
                   animation: _c,
                   builder: (context, child) {
                     final bounce = sin((_c.value * 2 * pi) + i * 1.1) * 4;
-                    return Transform.translate(offset: Offset(0, bounce), child: child);
+                    return Transform.translate(
+                        offset: Offset(0, bounce), child: child);
                   },
                   child: InkWell(
                     borderRadius: BorderRadius.circular(28),
                     onTap: () async {
                       await Clipboard.setData(ClipboardData(text: coins[i].$3));
-                      if (context.mounted) toast(context, '${coins[i].$1} address copied');
+                      if (context.mounted)
+                        toast(context, '${coins[i].$1} address copied');
                     },
                     child: Column(children: [
                       Container(
@@ -802,17 +944,22 @@ class _CreditStripState extends State<CreditStrip> with SingleTickerProviderStat
                             coins[i].$4.withValues(alpha: 0.55),
                           ]),
                           boxShadow: [
-                            BoxShadow(color: coins[i].$4.withValues(alpha: 0.5), blurRadius: 10)
+                            BoxShadow(
+                                color: coins[i].$4.withValues(alpha: 0.5),
+                                blurRadius: 10)
                           ],
                         ),
                         alignment: Alignment.center,
                         child: Text(coins[i].$2,
                             style: const TextStyle(
-                                color: Colors.white, fontSize: 24, fontWeight: FontWeight.w900)),
+                                color: Colors.white,
+                                fontSize: 24,
+                                fontWeight: FontWeight.w900)),
                       ),
                       const SizedBox(height: 4),
                       Text(coins[i].$1,
-                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                          style: const TextStyle(
+                              fontSize: 11, fontWeight: FontWeight.w700)),
                     ]),
                   ),
                 ),
@@ -844,7 +991,8 @@ class _CoffeePainter extends CustomPainter {
       final path = Path()
         ..moveTo(x, 22)
         ..quadraticBezierTo(x + sin(phase * 2 * pi) * 5, 14, x, 6 - phase * 2);
-      canvas.drawPath(path, steam..color = kAccent2.withValues(alpha: 0.85 - phase * 0.5));
+      canvas.drawPath(
+          path, steam..color = kAccent2.withValues(alpha: 0.85 - phase * 0.5));
     }
     final cup = Paint()..color = kAccent;
     final rect = RRect.fromRectAndCorners(
@@ -857,12 +1005,13 @@ class _CoffeePainter extends CustomPainter {
       ..color = kAccent
       ..style = PaintingStyle.stroke
       ..strokeWidth = 4;
-    canvas.drawArc(
-        Rect.fromLTWH(size.width * 0.66, 30, 16, 14), -pi / 2, pi, false, handle);
+    canvas.drawArc(Rect.fromLTWH(size.width * 0.66, 30, 16, 14), -pi / 2, pi,
+        false, handle);
     final saucer = Paint()..color = Colors.grey.shade500;
     canvas.drawRRect(
         RRect.fromRectAndRadius(
-            Rect.fromLTWH(size.width * 0.16, 52, size.width * 0.58, 4), const Radius.circular(2)),
+            Rect.fromLTWH(size.width * 0.16, 52, size.width * 0.58, 4),
+            const Radius.circular(2)),
         saucer);
   }
 

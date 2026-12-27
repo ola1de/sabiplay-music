@@ -22,31 +22,56 @@ Future<void> _ensureGsi() async {
 Future<void> googleSignIn(BuildContext context) async {
   if (!(Platform.isAndroid || Platform.isIOS || Platform.isMacOS)) {
     toast(context,
-        'Google sign-in needs an OAuth client for this platform — see API_CONFIG_GUIDE. You can use your YouTube API key instead.');
+        'Google sign-in is available on Android. Guest mode works fully without it.');
     return;
   }
   try {
     await _ensureGsi();
+    // Identity only: works with the Android OAuth client (package
+    // ng.olawande.sabiplay + release SHA-1). No serverClientId needed
+    // unless a backend must verify ID tokens.
     final account = await GoogleSignIn.instance.authenticate(scopeHint: const [
       'email',
       'profile',
-      'https://www.googleapis.com/auth/youtube.readonly',
     ]);
     store.googleName = account.displayName ?? account.email;
     store.googleEmail = account.email;
     store.googlePhotoUrl = account.photoUrl;
     await store.saveSettings();
     store.refresh();
+    // YouTube read scope powers search/matching/import directly with the
+    // OAuth token — no API-key paste. Profile succeeds even if declined.
+    const scopes = ['https://www.googleapis.com/auth/youtube.readonly'];
+    try {
+      final authz = await account.authorizationClient.authorizeScopes(scopes);
+      youtubeAccessToken = authz.accessToken;
+      youtubeTokenRefresher = () async {
+        try {
+          final a =
+              await account.authorizationClient.authorizationForScopes(scopes);
+          youtubeAccessToken = a?.accessToken;
+          return youtubeAccessToken;
+        } catch (_) {
+          return null;
+        }
+      };
+    } catch (_) {}
     if (context.mounted) toast(context, 'Signed in as ${account.email}');
   } catch (e) {
     if (context.mounted) {
-      toast(context,
-          'Google sign-in is not configured yet. Create your OAuth client (API_CONFIG_GUIDE) — SabiPlay works fully without it.');
+      final msg = '$e';
+      toast(
+          context,
+          msg.contains('canceled') || msg.contains('cancelled')
+              ? 'Google sign-in cancelled'
+              : 'Google sign-in failed: $msg');
     }
   }
 }
 
 Future<void> googleSignOut() async {
+  youtubeAccessToken = null;
+  youtubeTokenRefresher = null;
   try {
     await _ensureGsi();
     await GoogleSignIn.instance.signOut();
@@ -97,7 +122,9 @@ class ProfileScreen extends StatelessWidget {
                       .textTheme
                       .titleLarge
                       ?.copyWith(fontWeight: FontWeight.w900)),
-              Text(store.googleEmail ?? 'Not signed in — everything still works, free.',
+              Text(
+                  store.googleEmail ??
+                      'Not signed in — everything still works, free.',
                   style: TextStyle(color: Colors.grey.shade500)),
               const SizedBox(height: 16),
               if (store.googleEmail == null)
@@ -139,7 +166,8 @@ class ProfileScreen extends StatelessWidget {
                 _stat(context, store.topArtist ?? '—', 'Top artist'),
                 _stat(context, '${store.liked.length}', 'Liked songs'),
                 _stat(context, '${store.playlists.length}', 'Playlists'),
-                _stat(context, '${store.localTracks.length}', 'Downloads (offline)'),
+                _stat(context, '${store.localTracks.length}',
+                    'Downloads (offline)'),
                 _stat(context, '${store.savedAlbums.length}', 'Saved albums'),
               ],
             ),
@@ -148,7 +176,8 @@ class ProfileScreen extends StatelessWidget {
           ListTile(
             leading: const Icon(Icons.bar_chart),
             title: Text('${store.history.length} songs in recent history'),
-            subtitle: Text('${store.localTracks.length} offline songs • ${store.savedAlbums.length} saved albums'),
+            subtitle: Text(
+                '${store.localTracks.length} offline songs • ${store.savedAlbums.length} saved albums'),
           ),
           const CreditStrip(),
           const SizedBox(height: 90),
@@ -167,7 +196,8 @@ class ProfileScreen extends StatelessWidget {
           Text(value,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: kAccent)),
+              style: TextStyle(
+                  fontSize: 20, fontWeight: FontWeight.w900, color: kAccent)),
           Text(label, style: TextStyle(color: Colors.grey.shade500)),
         ]),
       );
@@ -221,288 +251,303 @@ class _SettingsScreenState extends State<SettingsScreen> {
         const SectionHeader(title: 'Customization'),
         ListenableBuilder(
           listenable: store,
-          builder: (context, _) => Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: SegmentedButton<String>(
-                    segments: const [
-                      ButtonSegment(value: 'dark', label: Text('Dark'), icon: Icon(Icons.dark_mode)),
-                      ButtonSegment(value: 'light', label: Text('Light'), icon: Icon(Icons.light_mode)),
-                      ButtonSegment(value: 'system', label: Text('System'), icon: Icon(Icons.phone_android)),
-                    ],
-                    selected: {store.themeMode},
-                    onSelectionChanged: (sel) async {
-                      store.themeMode = sel.first;
-                      await store.saveSettings();
-                      store.refresh();
-                    },
-                  ),
-                ),
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(20, 18, 20, 8),
-                  child: Text('Accent colour',
-                      style: TextStyle(fontFamily: 'Roboto', fontWeight: FontWeight.w700)),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: Wrap(spacing: 12, runSpacing: 12, children: [
-                    for (final a in const <(String, int)>[
-                      ('Coral', 0xFFFF6B4A),
-                      ('Teal', 0xFF2DD4BF),
-                      ('Gold', 0xFFF5B841),
-                      ('Violet', 0xFF8B7CF6),
-                      ('Pink', 0xFFF472B6),
-                      ('Green', 0xFF4ADE80),
-                      ('Blue', 0xFF60A5FA),
-                      ('Red', 0xFFF87171),
-                    ])
-                      Tooltip(
-                        message: a.$1,
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(999),
-                          onTap: () async {
-                            store.accentColor = a.$2;
-                            store.dynamicAccent = false;
-                            await store.saveSettings();
-                            store.refresh();
-                          },
-                          child: Container(
-                            width: 44,
-                            height: 44,
-                            decoration: BoxDecoration(
-                              color: Color(a.$2),
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: store.accentColor == a.$2 && !store.dynamicAccent
-                                    ? Colors.white
-                                    : Colors.transparent,
-                                width: 3,
-                              ),
-                            ),
-                            child: store.accentColor == a.$2 && !store.dynamicAccent
-                                ? const Icon(Icons.check, color: Colors.black)
-                                : null,
-                          ),
-                        ),
-                      ),
-                    InkWell(
+          builder: (context, _) =>
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(
+                      value: 'dark',
+                      label: Text('Dark'),
+                      icon: Icon(Icons.dark_mode)),
+                  ButtonSegment(
+                      value: 'light',
+                      label: Text('Light'),
+                      icon: Icon(Icons.light_mode)),
+                  ButtonSegment(
+                      value: 'system',
+                      label: Text('System'),
+                      icon: Icon(Icons.phone_android)),
+                ],
+                selected: {store.themeMode},
+                onSelectionChanged: (sel) async {
+                  store.themeMode = sel.first;
+                  await store.saveSettings();
+                  store.refresh();
+                },
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 18, 20, 8),
+              child: Text('Accent colour',
+                  style: TextStyle(
+                      fontFamily: 'Roboto', fontWeight: FontWeight.w700)),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Wrap(spacing: 12, runSpacing: 12, children: [
+                for (final a in const <(String, int)>[
+                  ('Coral', 0xFFFF6B4A),
+                  ('Teal', 0xFF2DD4BF),
+                  ('Gold', 0xFFF5B841),
+                  ('Violet', 0xFF8B7CF6),
+                  ('Pink', 0xFFF472B6),
+                  ('Green', 0xFF4ADE80),
+                  ('Blue', 0xFF60A5FA),
+                  ('Red', 0xFFF87171),
+                ])
+                  Tooltip(
+                    message: a.$1,
+                    child: InkWell(
                       borderRadius: BorderRadius.circular(999),
-                      onTap: () => _customColour(context),
+                      onTap: () async {
+                        store.accentColor = a.$2;
+                        store.dynamicAccent = false;
+                        await store.saveSettings();
+                        store.refresh();
+                      },
                       child: Container(
                         width: 44,
                         height: 44,
                         decoration: BoxDecoration(
+                          color: Color(a.$2),
                           shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white38),
+                          border: Border.all(
+                            color: store.accentColor == a.$2 &&
+                                    !store.dynamicAccent
+                                ? Colors.white
+                                : Colors.transparent,
+                            width: 3,
+                          ),
                         ),
-                        child: const Icon(Icons.colorize),
+                        child: store.accentColor == a.$2 && !store.dynamicAccent
+                            ? const Icon(Icons.check, color: Colors.black)
+                            : null,
                       ),
                     ),
-                  ]),
-                ),
-                SwitchListTile(
-                  title: const Text('Dynamic colour from artwork'),
-                  subtitle: const Text('Accent follows the current song cover'),
-                  value: store.dynamicAccent,
-                  onChanged: (v) async {
-                    store.dynamicAccent = v;
-                    await store.saveSettings();
-                    store.refresh();
-                  },
-                ),
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(20, 8, 20, 8),
-                  child: Text('App icon (Android)',
-                      style: TextStyle(fontFamily: 'Roboto', fontWeight: FontWeight.w700)),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: Wrap(spacing: 10, children: [
-                    for (final icon in const [
-                      ('default', 'Classic', 0xFFFF6B4A),
-                      ('coral', 'Coral', 0xFFFF6B4A),
-                      ('teal', 'Teal', 0xFF2DD4BF),
-                      ('gold', 'Gold', 0xFFF5B841),
-                      ('violet', 'Violet', 0xFF8B7CF6),
-                      ('light', 'Light', 0xFFF5F5F5),
-                    ])
-                      ChoiceChip(
-                        avatar: CircleAvatar(backgroundColor: Color(icon.$3), radius: 9),
-                        label: Text(icon.$2),
-                        selected: store.appIcon == icon.$1,
-                        onSelected: (_) => _setAppIcon(context, icon.$1),
-                      ),
-                  ]),
-                ),
-                ListTile(
-                  title: const Text('Navigation icon style'),
-                  trailing: SegmentedButton<String>(
-                    segments: const [
-                      ButtonSegment(value: 'rounded', label: Text('Rounded')),
-                      ButtonSegment(value: 'outline', label: Text('Outline')),
-                      ButtonSegment(value: 'filled', label: Text('Filled')),
-                    ],
-                    selected: {store.navIconStyle},
-                    onSelectionChanged: (sel) async {
-                      store.navIconStyle = sel.first;
-                      await store.saveSettings();
-                      store.refresh();
-                    },
                   ),
-                ),
-                ListTile(
-                  title: const Text('Font size'),
-                  subtitle: Slider(
-                    value: store.fontScale,
-                    min: 0.85,
-                    max: 1.3,
-                    divisions: 9,
-                    label: '${(store.fontScale * 100).round()}%',
-                    onChanged: (v) async {
-                      store.fontScale = v;
-                      await store.saveSettings();
-                      store.refresh();
-                    },
+                InkWell(
+                  borderRadius: BorderRadius.circular(999),
+                  onTap: () => _customColour(context),
+                  child: Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white38),
+                    ),
+                    child: const Icon(Icons.colorize),
                   ),
-                ),
-                SwitchListTile(
-                  title: const Text('Compact layout'),
-                  value: store.compactDensity,
-                  onChanged: (v) async {
-                    store.compactDensity = v;
-                    await store.saveSettings();
-                    store.refresh();
-                  },
-                ),
-                ListTile(
-                  title: const Text('Player artwork style'),
-                  trailing: SegmentedButton<String>(
-                    segments: const [
-                      ButtonSegment(value: 'rounded', label: Text('Rounded')),
-                      ButtonSegment(value: 'circle', label: Text('Circle')),
-                      ButtonSegment(value: 'square', label: Text('Square')),
-                    ],
-                    selected: {store.playerStyle},
-                    onSelectionChanged: (sel) async {
-                      store.playerStyle = sel.first;
-                      await store.saveSettings();
-                      store.refresh();
-                    },
-                  ),
-                ),
-                ListTile(
-                  title: const Text('Mini-player style'),
-                  trailing: SegmentedButton<String>(
-                    segments: const [
-                      ButtonSegment(value: 'glass', label: Text('Glass')),
-                      ButtonSegment(value: 'solid', label: Text('Solid')),
-                    ],
-                    selected: {store.miniPlayerStyle},
-                    onSelectionChanged: (sel) async {
-                      store.miniPlayerStyle = sel.first;
-                      await store.saveSettings();
-                      store.refresh();
-                    },
-                  ),
-                ),
-                ListTile(
-                  title: const Text('Lyrics font size'),
-                  subtitle: Slider(
-                    value: store.lyricsFontSize,
-                    min: 18,
-                    max: 36,
-                    divisions: 9,
-                    label: '${store.lyricsFontSize.round()}',
-                    onChanged: (v) async {
-                      store.lyricsFontSize = v;
-                      await store.saveSettings();
-                      store.refresh();
-                    },
-                  ),
-                ),
-                SwitchListTile(
-                  title: const Text('Lyrics highlight uses accent colour'),
-                  value: store.lyricsHighlightAccent,
-                  onChanged: (v) async {
-                    store.lyricsHighlightAccent = v;
-                    await store.saveSettings();
-                    store.refresh();
-                  },
-                ),
-                ListTile(
-                  title: const Text('Start screen'),
-                  trailing: DropdownButton<int>(
-                    value: store.startTab,
-                    items: const [
-                      DropdownMenuItem(value: 0, child: Text('Home')),
-                      DropdownMenuItem(value: 1, child: Text('Explore')),
-                      DropdownMenuItem(value: 2, child: Text('Search')),
-                      DropdownMenuItem(value: 3, child: Text('Library')),
-                    ],
-                    onChanged: (v) async {
-                      if (v == null) return;
-                      store.startTab = v;
-                      await store.saveSettings();
-                      store.refresh();
-                    },
-                  ),
-                ),
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(20, 12, 20, 4),
-                  child: Text('Home sections (drag to reorder, toggle to show/hide)',
-                      style: TextStyle(fontFamily: 'Roboto', fontWeight: FontWeight.w700)),
-                ),
-                ReorderableListView(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  onReorder: (oldI, newI) async {
-                    if (newI > oldI) newI--;
-                    final id = store.homeSections.removeAt(oldI);
-                    store.homeSections.insert(newI, id);
-                    await store.saveSettings();
-                    store.refresh();
-                  },
-                  children: [
-                    for (final id in store.homeSections)
-                      ListTile(
-                        key: ValueKey(id),
-                        leading: const Icon(Icons.drag_handle),
-                        title: Text(const {
-                              'continue': 'Continue listening',
-                              'mixes': 'Daily Mixes',
-                              'playlists': 'Your playlists',
-                              'trending': 'Trending now',
-                              'audius': 'Free full songs (Audius)',
-                              'releases': 'New releases',
-                              'artists': 'Popular artists',
-                              'genres': 'Browse by genre',
-                            }[id] ??
-                            id),
-                        trailing: Switch(
-                          value: !store.hiddenHomeSections.contains(id),
-                          onChanged: (v) async {
-                            if (v) {
-                              store.hiddenHomeSections.remove(id);
-                            } else {
-                              store.hiddenHomeSections.add(id);
-                            }
-                            await store.saveSettings();
-                            store.refresh();
-                          },
-                        ),
-                      ),
-                  ],
                 ),
               ]),
+            ),
+            SwitchListTile(
+              title: const Text('Dynamic colour from artwork'),
+              subtitle: const Text('Accent follows the current song cover'),
+              value: store.dynamicAccent,
+              onChanged: (v) async {
+                store.dynamicAccent = v;
+                await store.saveSettings();
+                store.refresh();
+              },
+            ),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 8, 20, 8),
+              child: Text('App icon (Android)',
+                  style: TextStyle(
+                      fontFamily: 'Roboto', fontWeight: FontWeight.w700)),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Wrap(spacing: 10, children: [
+                for (final icon in const [
+                  ('default', 'Classic', 0xFFFF6B4A),
+                  ('coral', 'Coral', 0xFFFF6B4A),
+                  ('teal', 'Teal', 0xFF2DD4BF),
+                  ('gold', 'Gold', 0xFFF5B841),
+                  ('violet', 'Violet', 0xFF8B7CF6),
+                  ('light', 'Light', 0xFFF5F5F5),
+                ])
+                  ChoiceChip(
+                    avatar: CircleAvatar(
+                        backgroundColor: Color(icon.$3), radius: 9),
+                    label: Text(icon.$2),
+                    selected: store.appIcon == icon.$1,
+                    onSelected: (_) => _setAppIcon(context, icon.$1),
+                  ),
+              ]),
+            ),
+            ListTile(
+              title: const Text('Navigation icon style'),
+              trailing: SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'rounded', label: Text('Rounded')),
+                  ButtonSegment(value: 'outline', label: Text('Outline')),
+                  ButtonSegment(value: 'filled', label: Text('Filled')),
+                ],
+                selected: {store.navIconStyle},
+                onSelectionChanged: (sel) async {
+                  store.navIconStyle = sel.first;
+                  await store.saveSettings();
+                  store.refresh();
+                },
+              ),
+            ),
+            ListTile(
+              title: const Text('Font size'),
+              subtitle: Slider(
+                value: store.fontScale,
+                min: 0.85,
+                max: 1.3,
+                divisions: 9,
+                label: '${(store.fontScale * 100).round()}%',
+                onChanged: (v) async {
+                  store.fontScale = v;
+                  await store.saveSettings();
+                  store.refresh();
+                },
+              ),
+            ),
+            SwitchListTile(
+              title: const Text('Compact layout'),
+              value: store.compactDensity,
+              onChanged: (v) async {
+                store.compactDensity = v;
+                await store.saveSettings();
+                store.refresh();
+              },
+            ),
+            ListTile(
+              title: const Text('Player artwork style'),
+              trailing: SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'rounded', label: Text('Rounded')),
+                  ButtonSegment(value: 'circle', label: Text('Circle')),
+                  ButtonSegment(value: 'square', label: Text('Square')),
+                ],
+                selected: {store.playerStyle},
+                onSelectionChanged: (sel) async {
+                  store.playerStyle = sel.first;
+                  await store.saveSettings();
+                  store.refresh();
+                },
+              ),
+            ),
+            ListTile(
+              title: const Text('Mini-player style'),
+              trailing: SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'glass', label: Text('Glass')),
+                  ButtonSegment(value: 'solid', label: Text('Solid')),
+                ],
+                selected: {store.miniPlayerStyle},
+                onSelectionChanged: (sel) async {
+                  store.miniPlayerStyle = sel.first;
+                  await store.saveSettings();
+                  store.refresh();
+                },
+              ),
+            ),
+            ListTile(
+              title: const Text('Lyrics font size'),
+              subtitle: Slider(
+                value: store.lyricsFontSize,
+                min: 18,
+                max: 36,
+                divisions: 9,
+                label: '${store.lyricsFontSize.round()}',
+                onChanged: (v) async {
+                  store.lyricsFontSize = v;
+                  await store.saveSettings();
+                  store.refresh();
+                },
+              ),
+            ),
+            SwitchListTile(
+              title: const Text('Lyrics highlight uses accent colour'),
+              value: store.lyricsHighlightAccent,
+              onChanged: (v) async {
+                store.lyricsHighlightAccent = v;
+                await store.saveSettings();
+                store.refresh();
+              },
+            ),
+            ListTile(
+              title: const Text('Start screen'),
+              trailing: DropdownButton<int>(
+                value: store.startTab,
+                items: const [
+                  DropdownMenuItem(value: 0, child: Text('Home')),
+                  DropdownMenuItem(value: 1, child: Text('Explore')),
+                  DropdownMenuItem(value: 2, child: Text('Search')),
+                  DropdownMenuItem(value: 3, child: Text('Library')),
+                ],
+                onChanged: (v) async {
+                  if (v == null) return;
+                  store.startTab = v;
+                  await store.saveSettings();
+                  store.refresh();
+                },
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 12, 20, 4),
+              child: Text(
+                  'Home sections (drag to reorder, toggle to show/hide)',
+                  style: TextStyle(
+                      fontFamily: 'Roboto', fontWeight: FontWeight.w700)),
+            ),
+            ReorderableListView(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              onReorder: (oldI, newI) async {
+                if (newI > oldI) newI--;
+                final id = store.homeSections.removeAt(oldI);
+                store.homeSections.insert(newI, id);
+                await store.saveSettings();
+                store.refresh();
+              },
+              children: [
+                for (final id in store.homeSections)
+                  ListTile(
+                    key: ValueKey(id),
+                    leading: const Icon(Icons.drag_handle),
+                    title: Text(const {
+                          'continue': 'Continue listening',
+                          'mixes': 'Daily Mixes',
+                          'playlists': 'Your playlists',
+                          'trending': 'Trending now',
+                          'audius': 'Free full songs (Audius)',
+                          'releases': 'New releases',
+                          'artists': 'Popular artists',
+                          'genres': 'Browse by genre',
+                        }[id] ??
+                        id),
+                    trailing: Switch(
+                      value: !store.hiddenHomeSections.contains(id),
+                      onChanged: (v) async {
+                        if (v) {
+                          store.hiddenHomeSections.remove(id);
+                        } else {
+                          store.hiddenHomeSections.add(id);
+                        }
+                        await store.saveSettings();
+                        store.refresh();
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ]),
         ),
         const SectionHeader(title: 'Music sources (optional keys)'),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(
-              'Full songs play with no keys (official YouTube embed + Audius). Paste your YouTube Data API key from Google Cloud Console (project "SabiPlay Music" → APIs & Services → Credentials → "SabiPlay YouTube Data API") for exact video matching, YouTube search and playlist import. Jamendo client_id is free from devportal.jamendo.com.',
+              'Optional fallback only — signing in with Google already enables YouTube search, exact matching and library import, no key needed. Guest mode plays Audius/Jamendo/downloads with no account. Jamendo client_id is free from devportal.jamendo.com.',
               style: TextStyle(color: Colors.grey.shade500, fontSize: 13),
             ),
             const SizedBox(height: 12),
@@ -510,7 +555,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               controller: _ytKey,
               obscureText: true,
               decoration: const InputDecoration(
-                  labelText: 'YouTube Data API key', border: OutlineInputBorder()),
+                  labelText: 'YouTube Data API key (optional fallback)',
+                  border: OutlineInputBorder()),
             ),
             const SizedBox(height: 10),
             TextField(
@@ -533,7 +579,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           builder: (context, _) => ListTile(
             leading: googleAvatar(),
             title: Text(store.googleName ?? 'Sign in with Google',
-                style: const TextStyle(fontFamily: 'Roboto', fontWeight: FontWeight.w700)),
+                style: const TextStyle(
+                    fontFamily: 'Roboto', fontWeight: FontWeight.w700)),
             subtitle: Text(store.googleEmail ??
                 'Optional. Your avatar, name and email show here after sign-in.'),
             trailing: store.googleEmail == null
@@ -548,17 +595,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       }
                     },
                     itemBuilder: (_) => const [
-                      PopupMenuItem(value: 'switch', child: Text('Switch account')),
+                      PopupMenuItem(
+                          value: 'switch', child: Text('Switch account')),
                       PopupMenuItem(value: 'out', child: Text('Sign out')),
                     ],
                   ),
-            onTap: store.googleEmail == null ? () => googleSignIn(context) : null,
+            onTap:
+                store.googleEmail == null ? () => googleSignIn(context) : null,
           ),
         ),
         const SectionHeader(title: 'Sync (optional, your own backend)'),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(
               'Local-first: your library lives on this device. To sync Android ↔ Windows, create a free Supabase project (schema in the supabase/ folder), then paste its URL + anon key and a secret sync ID. Use the same sync ID on both devices. Treat the sync ID like a password.',
               style: TextStyle(color: Colors.grey.shade500, fontSize: 13),
@@ -567,20 +617,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
             TextField(
                 controller: _sbUrl,
                 decoration: const InputDecoration(
-                    labelText: 'Supabase project URL', border: OutlineInputBorder())),
+                    labelText: 'Supabase project URL',
+                    border: OutlineInputBorder())),
             const SizedBox(height: 10),
             TextField(
                 controller: _sbKey,
                 obscureText: true,
                 decoration: const InputDecoration(
-                    labelText: 'Supabase anon key', border: OutlineInputBorder())),
+                    labelText: 'Supabase anon key',
+                    border: OutlineInputBorder())),
             const SizedBox(height: 10),
             Row(children: [
               Expanded(
                 child: TextField(
                     controller: _syncId,
                     decoration: const InputDecoration(
-                        labelText: 'Sync ID (secret)', border: OutlineInputBorder())),
+                        labelText: 'Sync ID (secret)',
+                        border: OutlineInputBorder())),
               ),
               IconButton(
                 icon: const Icon(Icons.casino),
@@ -591,7 +644,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             const SizedBox(height: 12),
             Wrap(spacing: 10, runSpacing: 10, children: [
               FilledButton.icon(
-                  icon: const Icon(Icons.save), label: const Text('Save keys'), onPressed: _saveKeys),
+                  icon: const Icon(Icons.save),
+                  label: const Text('Save keys'),
+                  onPressed: _saveKeys),
               FilledButton.tonalIcon(
                 icon: const Icon(Icons.cloud_upload),
                 label: const Text('Push library'),
@@ -602,7 +657,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         setState(() => _syncBusy = true);
                         try {
                           await store.syncPush();
-                          if (context.mounted) toast(context, 'Library pushed to your Supabase');
+                          if (context.mounted)
+                            toast(context, 'Library pushed to your Supabase');
                         } catch (e) {
                           if (context.mounted) toast(context, '$e');
                         }
@@ -619,7 +675,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         setState(() => _syncBusy = true);
                         try {
                           await store.syncPull();
-                          if (context.mounted) toast(context, 'Library pulled from your Supabase');
+                          if (context.mounted)
+                            toast(context, 'Library pulled from your Supabase');
                         } catch (e) {
                           if (context.mounted) toast(context, '$e');
                         }
@@ -633,13 +690,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ListTile(
           leading: const Icon(Icons.file_download),
           title: const Text('Export library file'),
-          subtitle: const Text('Playlists, liked songs, history — move it to your other device'),
+          subtitle: const Text(
+              'Playlists, liked songs, history — move it to your other device'),
           onTap: () async {
             final dir = await Directory.systemTemp.createTemp();
             final file = File('${dir.path}/sabiplay-library.json');
-            await file.writeAsString(
-                const JsonEncoder.withIndent('  ').convert(store.libraryJson()));
-            await SharePlus.instance.share(ShareParams(files: [XFile(file.path)], text: 'SabiPlay Music library backup'));
+            await file.writeAsString(const JsonEncoder.withIndent('  ')
+                .convert(store.libraryJson()));
+            await SharePlus.instance.share(ShareParams(
+                files: [XFile(file.path)],
+                text: 'SabiPlay Music library backup'));
           },
         ),
         ListTile(
@@ -651,12 +711,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
             final path = picked?.path;
             if (path == null) return;
             try {
-              final j = jsonDecode(await File(path).readAsString()) as Map<String, dynamic>;
+              final j = jsonDecode(await File(path).readAsString())
+                  as Map<String, dynamic>;
               store.applyLibraryJson(j);
               await store.save();
               if (context.mounted) toast(context, 'Library imported');
             } catch (e) {
-              if (context.mounted) toast(context, 'That file is not a SabiPlay library export.');
+              if (context.mounted)
+                toast(context, 'That file is not a SabiPlay library export.');
             }
           },
         ),
@@ -706,6 +768,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ]),
     );
   }
+
   Future<void> _setAppIcon(BuildContext context, String variant) async {
     store.appIcon = variant;
     await store.saveSettings();
@@ -718,7 +781,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       const channel = MethodChannel('ng.olawande.sabiplay/icon');
       await channel.invokeMethod('setIcon', {'variant': variant});
-      if (context.mounted) toast(context, 'App icon updated — check your home screen');
+      if (context.mounted)
+        toast(context, 'App icon updated — check your home screen');
     } catch (e) {
       if (context.mounted) toast(context, 'Could not switch icon: $e');
     }
@@ -729,7 +793,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     Widget slider(String label, double value, ValueChanged<double> onChanged) =>
         Row(children: [
           SizedBox(width: 52, child: Text(label)),
-          Expanded(child: Slider(value: value, min: 0, max: 255, onChanged: onChanged)),
+          Expanded(
+              child:
+                  Slider(value: value, min: 0, max: 255, onChanged: onChanged)),
           Text('${value.round()}'),
         ]);
     final picked = await showDialog<int>(
@@ -751,10 +817,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
             slider('Blue', b, (v) => setLocal(() => b = v)),
           ]),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel')),
             FilledButton(
               onPressed: () => Navigator.pop(
-                  ctx, Color.fromARGB(255, r.round(), g.round(), b.round()).toARGB32()),
+                  ctx,
+                  Color.fromARGB(255, r.round(), g.round(), b.round())
+                      .toARGB32()),
               child: const Text('Use colour'),
             ),
           ],
@@ -768,7 +838,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
       store.refresh();
     }
   }
-
 }
 
 class AboutScreen extends StatelessWidget {
@@ -782,7 +851,9 @@ class AboutScreen extends StatelessWidget {
         const Center(
             child: Text('SabiPlay Music',
                 style: TextStyle(
-                    fontFamily: 'Roboto', fontSize: 28, fontWeight: FontWeight.w900))),
+                    fontFamily: 'Roboto',
+                    fontSize: 28,
+                    fontWeight: FontWeight.w900))),
         const Center(child: Text('Version 1.0.0 • Free • No ads from the app')),
         const Padding(
           padding: EdgeInsets.all(20),
@@ -822,12 +893,21 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   final _page = PageController();
   int _index = 0;
   static const _pages = [
-    (Icons.music_note, 'Welcome to SabiPlay Music',
-        'A free, premium music app for Android and Windows. No subscription. No ads inserted by SabiPlay.'),
-    (Icons.library_music, 'Your library, everywhere',
-        'Tap a song and the full track plays in-app, with synced lyrics, automatic artwork and credits. Import your playlists and download your own music for offline.'),
-    (Icons.smart_display, 'Full songs on YouTube',
-        'Full tracks play in YouTube\'s official embedded player — YouTube ads may show there, and SabiPlay never blocks ads or bypasses restrictions.'),
+    (
+      Icons.music_note,
+      'Welcome to SabiPlay Music',
+      'A free, premium music app for Android and Windows. No subscription. No ads inserted by SabiPlay.'
+    ),
+    (
+      Icons.library_music,
+      'Your library, everywhere',
+      'Tap a song and the full track plays in-app, with synced lyrics, automatic artwork and credits. Import your playlists and download your own music for offline.'
+    ),
+    (
+      Icons.smart_display,
+      'Full songs on YouTube',
+      'Sign in with Google for full songs + your playlists, or continue as guest — Audius, downloads, lyrics and playlists all work with no account. YouTube ads may show in its official player.'
+    ),
   ];
 
   Future<void> _finish() async {
@@ -848,29 +928,34 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               onPageChanged: (i) => setState(() => _index = i),
               itemBuilder: (context, i) => Padding(
                 padding: const EdgeInsets.all(32),
-                child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  Container(
-                    width: 120,
-                    height: 120,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: const Color(0xFF1B1B24),
-                      border: Border.all(color: Colors.white12),
-                    ),
-                    child: Icon(_pages[i].$1, size: 58, color: kAccent),
-                  ),
-                  const SizedBox(height: 32),
-                  Text(_pages[i].$2,
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context)
-                          .textTheme
-                          .headlineMedium
-                          ?.copyWith(fontWeight: FontWeight.w900)),
-                  const SizedBox(height: 14),
-                  Text(_pages[i].$3,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: Colors.grey.shade500, fontSize: 16, height: 1.5)),
-                ]),
+                child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Container(
+                        width: 120,
+                        height: 120,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: const Color(0xFF1B1B24),
+                          border: Border.all(color: Colors.white12),
+                        ),
+                        child: Icon(_pages[i].$1, size: 58, color: kAccent),
+                      ),
+                      const SizedBox(height: 32),
+                      Text(_pages[i].$2,
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context)
+                              .textTheme
+                              .headlineMedium
+                              ?.copyWith(fontWeight: FontWeight.w900)),
+                      const SizedBox(height: 14),
+                      Text(_pages[i].$3,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                              color: Colors.grey.shade500,
+                              fontSize: 16,
+                              height: 1.5)),
+                    ]),
               ),
             ),
           ),
@@ -896,16 +981,20 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               SizedBox(
                 width: double.infinity,
                 child: FilledButton(
-                  style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 16)),
+                  style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 16)),
                   onPressed: () {
                     if (_index < _pages.length - 1) {
                       _page.nextPage(
-                          duration: const Duration(milliseconds: 350), curve: Curves.easeOut);
+                          duration: const Duration(milliseconds: 350),
+                          curve: Curves.easeOut);
                     } else {
                       _finish();
                     }
                   },
-                  child: Text(_index < _pages.length - 1 ? 'Continue' : 'Start listening — free'),
+                  child: Text(_index < _pages.length - 1
+                      ? 'Continue'
+                      : 'Continue as guest — free, no account'),
                 ),
               ),
               TextButton(
@@ -913,7 +1002,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   await googleSignIn(context);
                   await _finish();
                 },
-                child: const Text('Sign in with Google (optional)'),
+                child: const Text(
+                    'Sign in with Google — full songs + your library'),
               ),
               const SizedBox(height: 12),
             ]),

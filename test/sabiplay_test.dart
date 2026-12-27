@@ -4,6 +4,7 @@ import 'package:sabiplay_music/lyrics.dart';
 import 'package:sabiplay_music/matcher.dart';
 import 'package:sabiplay_music/models.dart';
 import 'package:sabiplay_music/queue_logic.dart';
+import 'package:sabiplay_music/services.dart';
 
 Track t(String id, String title, String artist) =>
     Track(id: id, title: title, artist: artist);
@@ -110,6 +111,43 @@ void main() {
     test('previous wraps only with repeat all', () {
       expect(QueueLogic.previousIndex(current: 0, length: 3, repeat: SabiRepeatMode.off), 0);
       expect(QueueLogic.previousIndex(current: 0, length: 3, repeat: SabiRepeatMode.all), 2);
+    });
+  });
+
+  group('Guest mode + direct Google login', () {
+    setUp(() {
+      youtubeAccessToken = null;
+      youtubeTokenRefresher = null;
+      store.googleEmail = null;
+      store.youtubeApiKey = '';
+    });
+    test('guest: no YouTube catalog, no login wall for local features', () {
+      expect(youtubeCatalog, isNull);
+      // Local guest features need no account:
+      expect(store.liked, isA<List<Track>>());
+      expect(store.playlists, isA<List<Playlist>>());
+    });
+    test('guest: YouTube search explains sign-in, never demands API key',
+        () async {
+      await expectLater(
+        YouTubeCatalog().searchTracks('wizkid'),
+        throwsA(predicate((e) =>
+            '$e'.contains('Sign in with Google') &&
+            '$e'.contains('Guest mode'))),
+      );
+    });
+    test('login token enables YouTube catalog without API key', () {
+      youtubeAccessToken = 'test-token';
+      expect(youtubeCatalog, isNotNull);
+      expect(store.youtubeApiKey, isEmpty);
+    });
+    test('signed-in email enables catalog (token refresh path)', () {
+      store.googleEmail = 'user@example.com';
+      expect(youtubeCatalog, isNotNull);
+    });
+    test('optional API key fallback still enables catalog', () {
+      store.youtubeApiKey = 'fallback-key';
+      expect(youtubeCatalog, isNotNull);
     });
   });
 }

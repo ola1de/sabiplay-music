@@ -56,7 +56,7 @@ looks wrong on your phone, note what you tapped and what happened.
 1. Swipe through the short welcome screens and tap **Start listening — free**.
    Signing in with Google is optional and can be skipped; everything works
    without it.
-2. Optional but recommended: add your YouTube API key for exact song
+2. Optional but recommended: sign in with Google for exact song
    matching. Go to **Settings → Music sources (optional keys)**, paste the
    key into **YouTube Data API key**, and tap **Save keys**. See
    [API_CONFIG_GUIDE.md](API_CONFIG_GUIDE.md) for where the key lives in

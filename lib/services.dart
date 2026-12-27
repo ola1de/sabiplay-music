@@ -10,7 +10,7 @@ import 'lyrics.dart';
 import 'matcher.dart';
 import 'models.dart';
 
-const kUserAgent = 'SabiPlayMusic/1.0.0 (https://github.com/ola1de)';
+const kUserAgent = 'SabiPlayMusic/1.0.1 (https://github.com/ola1de)';
 
 /// ---------------------------------------------------------------------------
 /// Catalog adapters. Deezer works with no keys; YouTube needs the user's own
@@ -29,22 +29,34 @@ class DeezerCatalog implements MusicCatalog {
   final http.Client _client;
   DeezerCatalog([http.Client? client]) : _client = client ?? http.Client();
 
+  // Short-lived in-memory cache: screens reopen instantly (native feel)
+  // instead of reloading like a web page on every visit.
+  final _cache = <String, (DateTime, dynamic)>{};
+  static const _ttl = Duration(minutes: 5);
+
   Future<dynamic> _get(String path) async {
-    final res = await _client
-        .get(Uri.parse('$_base$path'), headers: {'User-Agent': kUserAgent})
-        .timeout(const Duration(seconds: 20));
+    final hit = _cache[path];
+    if (hit != null && DateTime.now().difference(hit.$1) < _ttl) {
+      return hit.$2;
+    }
+    final res = await _client.get(Uri.parse('$_base$path'), headers: {
+      'User-Agent': kUserAgent
+    }).timeout(const Duration(seconds: 20));
     if (res.statusCode != 200) {
       throw Exception('Deezer request failed (${res.statusCode})');
     }
     final data = jsonDecode(res.body);
     if (data is Map && data['error'] != null) {
-      throw Exception('Deezer: ${(data['error'] as Map)['message'] ?? 'error'}');
+      throw Exception(
+          'Deezer: ${(data['error'] as Map)['message'] ?? 'error'}');
     }
+    _cache[path] = (DateTime.now(), data);
     return data;
   }
 
-  List<Map<String, dynamic>> _data(dynamic d) =>
-      ((d['data'] as List?) ?? []).map((e) => (e as Map).cast<String, dynamic>()).toList();
+  List<Map<String, dynamic>> _data(dynamic d) => ((d['data'] as List?) ?? [])
+      .map((e) => (e as Map).cast<String, dynamic>())
+      .toList();
 
   @override
   Future<List<Track>> searchTracks(String q) async =>
@@ -53,72 +65,146 @@ class DeezerCatalog implements MusicCatalog {
           .toList();
 
   @override
-  Future<List<Album>> searchAlbums(String q) async =>
-      _data(await _get('/search/album?q=${Uri.encodeQueryComponent(q)}&limit=30'))
-          .map(Album.fromDeezer)
-          .toList();
+  Future<List<Album>> searchAlbums(String q) async => _data(
+          await _get('/search/album?q=${Uri.encodeQueryComponent(q)}&limit=30'))
+      .map(Album.fromDeezer)
+      .toList();
 
   @override
-  Future<List<Artist>> searchArtists(String q) async =>
-      _data(await _get('/search/artist?q=${Uri.encodeQueryComponent(q)}&limit=30'))
-          .map(Artist.fromDeezer)
-          .toList();
+  Future<List<Artist>> searchArtists(String q) async => _data(await _get(
+          '/search/artist?q=${Uri.encodeQueryComponent(q)}&limit=30'))
+      .map(Artist.fromDeezer)
+      .toList();
 
   @override
   Future<List<RemotePlaylist>> searchPlaylists(String q) async =>
-      _data(await _get('/search/playlist?q=${Uri.encodeQueryComponent(q)}&limit=30'))
+      _data(await _get(
+              '/search/playlist?q=${Uri.encodeQueryComponent(q)}&limit=30'))
           .map(RemotePlaylist.fromDeezer)
           .toList();
 
   Future<List<Track>> chartTracks({int genreId = 0}) async =>
-      _data(await _get('/chart/$genreId/tracks?limit=30')).map(Track.fromDeezer).toList();
+      _data(await _get('/chart/$genreId/tracks?limit=30'))
+          .map(Track.fromDeezer)
+          .toList();
 
   Future<List<Album>> chartAlbums() async =>
-      _data(await _get('/chart/0/albums?limit=20')).map(Album.fromDeezer).toList();
+      _data(await _get('/chart/0/albums?limit=20'))
+          .map(Album.fromDeezer)
+          .toList();
 
   Future<List<Artist>> chartArtists({int genreId = 0}) async =>
-      _data(await _get('/chart/$genreId/artists?limit=20')).map(Artist.fromDeezer).toList();
+      _data(await _get('/chart/$genreId/artists?limit=20'))
+          .map(Artist.fromDeezer)
+          .toList();
 
   Future<List<Album>> newReleases() async =>
-      _data(await _get('/editorial/0/releases?limit=20')).map(Album.fromDeezer).toList();
+      _data(await _get('/editorial/0/releases?limit=20'))
+          .map(Album.fromDeezer)
+          .toList();
 
-  Future<List<Map<String, dynamic>>> genres() async => _data(await _get('/genre'));
+  Future<List<Map<String, dynamic>>> genres() async =>
+      _data(await _get('/genre'));
 
   Future<List<Track>> artistTop(int artistId) async =>
-      _data(await _get('/artist/$artistId/top?limit=20')).map(Track.fromDeezer).toList();
+      _data(await _get('/artist/$artistId/top?limit=20'))
+          .map(Track.fromDeezer)
+          .toList();
 
   Future<List<Album>> artistAlbums(int artistId) async =>
-      _data(await _get('/artist/$artistId/albums?limit=30')).map(Album.fromDeezer).toList();
+      _data(await _get('/artist/$artistId/albums?limit=30'))
+          .map(Album.fromDeezer)
+          .toList();
 
   Future<List<Track>> albumTracks(int albumId) async =>
-      _data(await _get('/album/$albumId/tracks?limit=100')).map(Track.fromDeezer).toList();
+      _data(await _get('/album/$albumId/tracks?limit=100'))
+          .map(Track.fromDeezer)
+          .toList();
 
-  Future<Album> album(int albumId) async =>
-      Album.fromDeezer((await _get('/album/$albumId') as Map).cast<String, dynamic>());
+  Future<Album> album(int albumId) async => Album.fromDeezer(
+      (await _get('/album/$albumId') as Map).cast<String, dynamic>());
 
   Future<List<Track>> playlistTracks(int playlistId) async =>
       _data(await _get('/playlist/$playlistId/tracks?limit=100'))
           .map(Track.fromDeezer)
           .toList();
 
-  Future<RemotePlaylist> playlist(int playlistId) async => RemotePlaylist.fromDeezer(
-      (await _get('/playlist/$playlistId') as Map).cast<String, dynamic>());
+  Future<RemotePlaylist> playlist(int playlistId) async =>
+      RemotePlaylist.fromDeezer(
+          (await _get('/playlist/$playlistId') as Map).cast<String, dynamic>());
 }
+
+/// OAuth access token from direct Google sign-in (headline flow: login,
+/// no API-key paste). Set by googleSignIn(); refresher re-authorizes
+/// silently when the token expires. API key is optional fallback only.
+String? youtubeAccessToken;
+Future<String?> Function()? youtubeTokenRefresher;
 
 class YouTubeCatalog implements MusicCatalog {
   final String apiKey;
-  YouTubeCatalog(this.apiKey);
+  YouTubeCatalog([this.apiKey = '']);
   static const _base = 'https://www.googleapis.com/youtube/v3';
 
-  Future<dynamic> _get(String path) async {
+  Future<dynamic> _get(String path, {bool retried = false}) async {
+    var token = youtubeAccessToken;
+    if (token == null && youtubeTokenRefresher != null) {
+      token = await youtubeTokenRefresher!();
+    }
     final sep = path.contains('?') ? '&' : '?';
-    final res = await http
-        .get(Uri.parse('$_base$path${sep}key=$apiKey'))
-        .timeout(const Duration(seconds: 20));
+    final uri = token != null
+        ? Uri.parse('$_base$path')
+        : apiKey.isNotEmpty
+            ? Uri.parse('$_base$path${sep}key=$apiKey')
+            : null;
+    if (uri == null) {
+      throw Exception(
+          'Sign in with Google to play full songs from YouTube — no API key needed. Guest mode still plays Audius, Jamendo and your downloads.');
+    }
+    final res = await http.get(uri, headers: {
+      if (token != null) 'Authorization': 'Bearer $token',
+    }).timeout(const Duration(seconds: 20));
+    if (res.statusCode == 401 && token != null && !retried) {
+      youtubeAccessToken = null;
+      if (youtubeTokenRefresher != null) {
+        youtubeAccessToken = await youtubeTokenRefresher!();
+        if (youtubeAccessToken != null) return _get(path, retried: true);
+      }
+      throw Exception('Google session expired — sign in again to continue.');
+    }
     if (res.statusCode != 200) {
-      throw Exception('YouTube API error (${res.statusCode}). Check your API key/quota.');
+      throw Exception(
+          'YouTube API error (${res.statusCode}). ${token != null ? 'Check your Google account/quota.' : 'Check your API key/quota.'}');
     }
     return jsonDecode(res.body);
+  }
+
+  /// Signed-in user's own playlists (OAuth youtube.readonly).
+  Future<List<RemotePlaylist>> myPlaylists() async {
+    final d = await _get(
+        '/playlists?part=snippet,contentDetails&mine=true&maxResults=50');
+    return ((d['items'] as List?) ?? []).map((e) {
+      final m = (e as Map).cast<String, dynamic>();
+      final sn = (m['snippet'] as Map).cast<String, dynamic>();
+      final thumbs = (sn['thumbnails'] as Map?)?.cast<String, dynamic>() ?? {};
+      return RemotePlaylist(
+        id: 0,
+        title: '${sn['title']}',
+        artworkUrl:
+            ((thumbs['high'] ?? thumbs['medium']) as Map?)?['url'] as String?,
+        trackCount:
+            ((m['contentDetails'] as Map?)?['itemCount'] as num?)?.toInt() ?? 0,
+        youtubePlaylistId: '${m['id']}',
+      );
+    }).toList();
+  }
+
+  /// Liked Music (LM), falling back to Liked videos (LL). Signed-in only.
+  Future<List<ImportedItem>> likedMusic() async {
+    try {
+      return await playlistItems('LM');
+    } catch (_) {
+      return playlistItems('LL');
+    }
   }
 
   @override
@@ -134,14 +220,15 @@ class YouTubeCatalog implements MusicCatalog {
         id: 'yt-$vid',
         title: '${sn['title']}',
         artist: '${sn['channelTitle']}',
-        artworkUrl: ((thumbs['high'] ?? thumbs['medium']) as Map?)?['url'] as String?,
+        artworkUrl:
+            ((thumbs['high'] ?? thumbs['medium']) as Map?)?['url'] as String?,
         source: TrackSource.youtube,
         youtubeId: vid,
       );
     }).toList();
   }
 
-  /// Import a public YouTube playlist (needs the user's Data API key).
+  /// Import a YouTube playlist (OAuth token after Google login, or optional API key).
   Future<List<ImportedItem>> playlistItems(String playlistId) async {
     final items = <ImportedItem>[];
     String? pageToken;
@@ -188,7 +275,8 @@ class LyricsService {
     try {
       final cache = await _cacheFile(t);
       if (await cache.exists()) {
-        final j = jsonDecode(await cache.readAsString()) as Map<String, dynamic>;
+        final j =
+            jsonDecode(await cache.readAsString()) as Map<String, dynamic>;
         return LyricsResult(
           synced: parseLrc('${j['synced'] ?? ''}'),
           plain: j['plain'] as String?,
@@ -216,8 +304,11 @@ class LyricsService {
     final headers = {'User-Agent': kUserAgent};
     try {
       final cleanTitle = t.title
-          .replaceAll(RegExp(r'\((feat|ft|featuring)[^)]*\)', caseSensitive: false), '')
-          .replaceAll(RegExp(r'\[(feat|ft|featuring)[^\]]*\]', caseSensitive: false), '')
+          .replaceAll(
+              RegExp(r'\((feat|ft|featuring)[^)]*\)', caseSensitive: false), '')
+          .replaceAll(
+              RegExp(r'\[(feat|ft|featuring)[^\]]*\]', caseSensitive: false),
+              '')
           .trim();
       final params = {
         'artist_name': t.artist,
@@ -226,27 +317,34 @@ class LyricsService {
         if (t.durationSec > 0) 'duration': '${t.durationSec}',
       };
       final uri = Uri.https('lrclib.net', '/api/get', params);
-      var res = await http.get(uri, headers: headers).timeout(const Duration(seconds: 15));
+      var res = await http
+          .get(uri, headers: headers)
+          .timeout(const Duration(seconds: 15));
       if (res.statusCode == 200) {
         return _fromJson(jsonDecode(res.body) as Map<String, dynamic>);
       }
       // Fallback: search, pick closest duration.
       final sUri = Uri.https('lrclib.net', '/api/search',
           {'track_name': cleanTitle, 'artist_name': t.artist});
-      res = await http.get(sUri, headers: headers).timeout(const Duration(seconds: 15));
+      res = await http
+          .get(sUri, headers: headers)
+          .timeout(const Duration(seconds: 15));
       if (res.statusCode == 200) {
-        final list = (jsonDecode(res.body) as List).cast<Map<String, dynamic>>();
+        final list =
+            (jsonDecode(res.body) as List).cast<Map<String, dynamic>>();
         if (list.isNotEmpty) {
           double rank(Map<String, dynamic> j) {
             final durDiff =
-                (((j['duration'] as num?)?.toDouble() ?? 0) - t.durationSec).abs();
+                (((j['duration'] as num?)?.toDouble() ?? 0) - t.durationSec)
+                    .abs();
             final titleSim = matchScore(
                 ImportedItem(cleanTitle, t.artist),
                 Track(
                     id: 'x',
                     title: '${j['trackName'] ?? ''}',
                     artist: '${j['artistName'] ?? ''}'));
-            final syncedBonus = (j['syncedLyrics'] as String?)?.isNotEmpty == true ? 0 : 30;
+            final syncedBonus =
+                (j['syncedLyrics'] as String?)?.isNotEmpty == true ? 0 : 30;
             return durDiff + syncedBonus - (titleSim * 20);
           }
 
@@ -300,7 +398,13 @@ class LibraryStore extends ChangeNotifier {
   int startTab = 0;
   bool wifiOnlyDownloads = false;
   List<String> homeSections = [
-    'continue', 'mixes', 'playlists', 'trending', 'releases', 'artists', 'genres'
+    'continue',
+    'mixes',
+    'playlists',
+    'trending',
+    'releases',
+    'artists',
+    'genres'
   ];
   Set<String> hiddenHomeSections = {};
   bool onboarded = false;
@@ -336,7 +440,8 @@ class LibraryStore extends ChangeNotifier {
     startTab = prefs.getInt('startTab') ?? 0;
     wifiOnlyDownloads = prefs.getBool('wifiOnlyDownloads') ?? false;
     homeSections = prefs.getStringList('homeSections') ?? homeSections;
-    hiddenHomeSections = (prefs.getStringList('hiddenHomeSections') ?? []).toSet();
+    hiddenHomeSections =
+        (prefs.getStringList('hiddenHomeSections') ?? []).toSet();
     onboarded = prefs.getBool('onboarded') ?? false;
     youtubeApiKey = prefs.getString('youtubeApiKey') ?? '';
     jamendoClientId = prefs.getString('jamendoClientId') ?? '';
@@ -350,15 +455,17 @@ class LibraryStore extends ChangeNotifier {
     volume = prefs.getDouble('volume') ?? 1.0;
     searchHistory = prefs.getStringList('searchHistory') ?? [];
     try {
-      lyricsOffsets = ((jsonDecode(prefs.getString('lyricsOffsets') ?? '{}') as Map))
-          .map((k, v) => MapEntry('$k', (v as num).toDouble()));
+      lyricsOffsets =
+          ((jsonDecode(prefs.getString('lyricsOffsets') ?? '{}') as Map))
+              .map((k, v) => MapEntry('$k', (v as num).toDouble()));
     } catch (_) {}
 
     final dir = await getApplicationDocumentsDirectory();
     _file = File('${dir.path}/sabiplay_library.json');
     if (await _file!.exists()) {
       try {
-        final j = jsonDecode(await _file!.readAsString()) as Map<String, dynamic>;
+        final j =
+            jsonDecode(await _file!.readAsString()) as Map<String, dynamic>;
         applyLibraryJson(j);
       } catch (_) {}
     }
@@ -422,7 +529,8 @@ class LibraryStore extends ChangeNotifier {
     await prefs.setInt('startTab', startTab);
     await prefs.setBool('wifiOnlyDownloads', wifiOnlyDownloads);
     await prefs.setStringList('homeSections', homeSections);
-    await prefs.setStringList('hiddenHomeSections', hiddenHomeSections.toList());
+    await prefs.setStringList(
+        'hiddenHomeSections', hiddenHomeSections.toList());
     await prefs.setBool('onboarded', onboarded);
     await prefs.setString('youtubeApiKey', youtubeApiKey);
     await prefs.setString('jamendoClientId', jamendoClientId);
@@ -486,7 +594,8 @@ class LibraryStore extends ChangeNotifier {
     final mixes = <List<Track>>[];
     for (var i = 0; i < 3; i++) {
       final shuffled = List.of(all)
-        ..shuffle(Random(now.year * 10000 + now.month * 100 + now.day + i * 7919));
+        ..shuffle(
+            Random(now.year * 10000 + now.month * 100 + now.day + i * 7919));
       mixes.add(shuffled.take(20).toList());
     }
     return mixes;
@@ -495,7 +604,9 @@ class LibraryStore extends ChangeNotifier {
   // --- Playlists ---
   String newId() => 'pl-${DateTime.now().microsecondsSinceEpoch}';
   Future<Playlist> createPlaylist(String name,
-      {String description = '', List<Track>? tracks, String? artworkUrl}) async {
+      {String description = '',
+      List<Track>? tracks,
+      String? artworkUrl}) async {
     final p = Playlist(
         id: newId(),
         name: name,
@@ -568,8 +679,7 @@ class LibraryStore extends ChangeNotifier {
     const exts = {'.mp3', '.m4a', '.aac', '.flac', '.wav', '.ogg', '.opus'};
     var count = 0;
     await for (final e in Directory(folderPath).list(recursive: true)) {
-      if (e is File &&
-          exts.any((x) => e.path.toLowerCase().endsWith(x))) {
+      if (e is File && exts.any((x) => e.path.toLowerCase().endsWith(x))) {
         await importLocalFile(e.path);
         count++;
       }
@@ -608,8 +718,10 @@ class LibraryStore extends ChangeNotifier {
       };
 
   Future<void> syncPush() async {
-    if (!syncConfigured) throw Exception('Set Supabase URL, anon key and sync ID first.');
-    final uri = Uri.parse('${supabaseUrl.replaceAll(RegExp(r'/$'), '')}/rest/v1/library_sync');
+    if (!syncConfigured)
+      throw Exception('Set Supabase URL, anon key and sync ID first.');
+    final uri = Uri.parse(
+        '${supabaseUrl.replaceAll(RegExp(r'/$'), '')}/rest/v1/library_sync');
     final res = await http
         .post(uri,
             headers: {..._syncHeaders, 'Prefer': 'resolution=merge-duplicates'},
@@ -625,16 +737,21 @@ class LibraryStore extends ChangeNotifier {
   }
 
   Future<void> syncPull() async {
-    if (!syncConfigured) throw Exception('Set Supabase URL, anon key and sync ID first.');
+    if (!syncConfigured)
+      throw Exception('Set Supabase URL, anon key and sync ID first.');
     final uri = Uri.parse(
         '${supabaseUrl.replaceAll(RegExp(r'/$'), '')}/rest/v1/library_sync?id=eq.${Uri.encodeQueryComponent(syncId)}&select=data');
-    final res = await http.get(uri, headers: _syncHeaders).timeout(const Duration(seconds: 25));
+    final res = await http
+        .get(uri, headers: _syncHeaders)
+        .timeout(const Duration(seconds: 25));
     if (res.statusCode >= 300) {
       throw Exception('Sync pull failed (${res.statusCode}): ${res.body}');
     }
     final list = jsonDecode(res.body) as List;
-    if (list.isEmpty) throw Exception('No synced library found for this sync ID yet.');
-    applyLibraryJson(((list.first as Map)['data'] as Map).cast<String, dynamic>());
+    if (list.isEmpty)
+      throw Exception('No synced library found for this sync ID yet.');
+    applyLibraryJson(
+        ((list.first as Map)['data'] as Map).cast<String, dynamic>());
     await save();
   }
 }
@@ -642,8 +759,15 @@ class LibraryStore extends ChangeNotifier {
 final store = LibraryStore();
 DeezerCatalog deezer = DeezerCatalog();
 LyricsService lyricsService = LyricsService();
-YouTubeCatalog? get youtubeCatalog =>
-    store.youtubeApiKey.isEmpty ? null : YouTubeCatalog(store.youtubeApiKey);
+
+/// Available after direct Google login (OAuth token) OR with the optional
+/// API-key fallback. Null in pure guest mode with neither.
+YouTubeCatalog? get youtubeCatalog => (youtubeAccessToken != null ||
+        youtubeTokenRefresher != null ||
+        store.googleEmail != null ||
+        store.youtubeApiKey.isNotEmpty)
+    ? YouTubeCatalog(store.youtubeApiKey)
+    : null;
 
 /// ---------------------------------------------------------------------------
 /// Audius: free legal full-song streams via the public API (no key needed).
@@ -661,7 +785,8 @@ class AudiusCatalog implements MusicCatalog {
       title: '${j['title'] ?? 'Unknown title'}',
       artist: '${user['name'] ?? 'Unknown artist'}',
       album: '${j['album'] ?? ''}',
-      artworkUrl: (art['1000x1000'] ?? art['480x480'] ?? art['150x150']) as String?,
+      artworkUrl:
+          (art['1000x1000'] ?? art['480x480'] ?? art['150x150']) as String?,
       durationSec: (j['duration'] as num?)?.toInt() ?? 0,
       streamUrl: '$_base/tracks/$id/stream?$_app',
       source: TrackSource.audius,
@@ -671,10 +796,11 @@ class AudiusCatalog implements MusicCatalog {
   }
 
   Future<List<Track>> _list(String path) async {
-    final res = await http
-        .get(Uri.parse('$_base$path'), headers: {'User-Agent': kUserAgent})
-        .timeout(const Duration(seconds: 20));
-    if (res.statusCode != 200) throw Exception('Audius request failed (${res.statusCode})');
+    final res = await http.get(Uri.parse('$_base$path'), headers: {
+      'User-Agent': kUserAgent
+    }).timeout(const Duration(seconds: 20));
+    if (res.statusCode != 200)
+      throw Exception('Audius request failed (${res.statusCode})');
     final data = (jsonDecode(res.body)['data'] as List?) ?? [];
     return data.map((e) => _track((e as Map).cast<String, dynamic>())).toList();
   }
@@ -700,9 +826,11 @@ class JamendoCatalog implements MusicCatalog {
   Future<List<Track>> searchTracks(String q) async {
     final uri = Uri.parse(
         'https://api.jamendo.com/v3.0/tracks/?client_id=$clientId&format=json&limit=25&search=${Uri.encodeQueryComponent(q)}&audioformat=mp32');
-    final res = await http.get(uri, headers: {'User-Agent': kUserAgent})
-        .timeout(const Duration(seconds: 20));
-    if (res.statusCode != 200) throw Exception('Jamendo request failed (${res.statusCode})');
+    final res = await http.get(uri, headers: {
+      'User-Agent': kUserAgent
+    }).timeout(const Duration(seconds: 20));
+    if (res.statusCode != 200)
+      throw Exception('Jamendo request failed (${res.statusCode})');
     final results = (jsonDecode(res.body)['results'] as List?) ?? [];
     return results.map((e) {
       final j = (e as Map).cast<String, dynamic>();
@@ -714,7 +842,9 @@ class JamendoCatalog implements MusicCatalog {
         artworkUrl: j['album_image'] as String?,
         durationSec: (j['duration'] as num?)?.toInt() ?? 0,
         streamUrl: j['audio'] as String?,
-        downloadUrl: (j['audiodownload_allowed'] == true) ? j['audiodownload'] as String? : null,
+        downloadUrl: (j['audiodownload_allowed'] == true)
+            ? j['audiodownload'] as String?
+            : null,
         source: TrackSource.jamendo,
         year: '${j['releasedate'] ?? ''}'.split('-').first,
       );
@@ -730,8 +860,9 @@ class JamendoCatalog implements MusicCatalog {
 }
 
 AudiusCatalog audius = AudiusCatalog();
-JamendoCatalog? get jamendoCatalog =>
-    store.jamendoClientId.isEmpty ? null : JamendoCatalog(store.jamendoClientId);
+JamendoCatalog? get jamendoCatalog => store.jamendoClientId.isEmpty
+    ? null
+    : JamendoCatalog(store.jamendoClientId);
 
 /// ---------------------------------------------------------------------------
 /// Automatic metadata enrichment: iTunes Search (artwork/year/genre) +
@@ -742,17 +873,21 @@ class MetadataService {
     final dir = await getApplicationDocumentsDirectory();
     final d = Directory('${dir.path}/metadata');
     if (!await d.exists()) await d.create(recursive: true);
-    return File('${d.path}/${id.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_')}.json');
+    return File(
+        '${d.path}/${id.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_')}.json');
   }
 
   Future<Track> enrich(Track t) async {
     try {
       final cache = await _cacheFile(t.id);
       if (await cache.exists()) {
-        final j = jsonDecode(await cache.readAsString()) as Map<String, dynamic>;
+        final j =
+            jsonDecode(await cache.readAsString()) as Map<String, dynamic>;
         return t.copyWith(
           artworkUrl: (j['artworkUrl'] as String?) ?? t.artworkUrl,
-          album: (j['album'] as String?)?.isNotEmpty == true ? j['album'] as String : t.album,
+          album: (j['album'] as String?)?.isNotEmpty == true
+              ? j['album'] as String
+              : t.album,
           genre: (j['genre'] as String?) ?? t.genre,
           year: (j['year'] as String?) ?? t.year,
           isrc: (j['isrc'] as String?) ?? t.isrc,
@@ -770,11 +905,12 @@ class MetadataService {
         final results = (jsonDecode(res.body)['results'] as List?) ?? [];
         if (results.isNotEmpty) {
           final j = (results.first as Map).cast<String, dynamic>();
-          final art = (j['artworkUrl100'] as String?)
-              ?.replaceAll('100x100', '600x600');
+          final art =
+              (j['artworkUrl100'] as String?)?.replaceAll('100x100', '600x600');
           out = out.copyWith(
             artworkUrl: art ?? out.artworkUrl,
-            album: out.album.isEmpty ? '${j['collectionName'] ?? ''}' : out.album,
+            album:
+                out.album.isEmpty ? '${j['collectionName'] ?? ''}' : out.album,
             genre: '${j['primaryGenreName'] ?? ''}',
             year: '${j['releaseDate'] ?? ''}'.split('-').first,
           );
@@ -786,7 +922,8 @@ class MetadataService {
       final q = Uri.encodeQueryComponent(
           'recording:"${t.title}" AND artist:"${t.artist}"');
       final res = await http.get(
-        Uri.parse('https://musicbrainz.org/ws/2/recording/?query=$q&fmt=json&limit=1'),
+        Uri.parse(
+            'https://musicbrainz.org/ws/2/recording/?query=$q&fmt=json&limit=1'),
         headers: {'User-Agent': kUserAgent},
       ).timeout(const Duration(seconds: 12));
       if (res.statusCode == 200) {
@@ -800,6 +937,33 @@ class MetadataService {
                 ? '${j['first-release-date'] ?? ''}'.split('-').first
                 : out.year,
           );
+          // Guest keyless matching: MusicBrainz URL relations often link
+          // the official YouTube video for a recording.
+          final mbid = '${j['id'] ?? ''}';
+          if (out.youtubeId == null && mbid.isNotEmpty) {
+            try {
+              final r2 = await http.get(
+                Uri.parse(
+                    'https://musicbrainz.org/ws/2/recording/$mbid?inc=url-rels&fmt=json'),
+                headers: {'User-Agent': kUserAgent},
+              ).timeout(const Duration(seconds: 12));
+              if (r2.statusCode == 200) {
+                final rels = (jsonDecode(r2.body)['relations'] as List?) ?? [];
+                for (final rel in rels) {
+                  final url =
+                      '${((rel as Map)['url'] as Map?)?['resource'] ?? ''}';
+                  final m = RegExp(
+                          r'youtube\.com/watch\?v=([\w-]{6,})|youtu\.be/([\w-]{6,})')
+                      .firstMatch(url);
+                  final vid = m?.group(1) ?? m?.group(2);
+                  if (vid != null) {
+                    out = out.copyWith(youtubeId: vid);
+                    break;
+                  }
+                }
+              }
+            } catch (_) {}
+          }
         }
       }
     } catch (_) {}
@@ -878,13 +1042,15 @@ class DownloadManager extends ChangeNotifier {
     }
   }
 
-  Future<DownloadTask> add(String url, {String title = '', String artist = ''}) async {
+  Future<DownloadTask> add(String url,
+      {String title = '', String artist = ''}) async {
     final name = Uri.parse(url).pathSegments.isNotEmpty
         ? Uri.decodeComponent(Uri.parse(url).pathSegments.last)
         : 'download.mp3';
     final task = DownloadTask(
       id: 'dl-${DateTime.now().microsecondsSinceEpoch}',
-      title: title.isNotEmpty ? title : name.replaceAll(RegExp(r'\.[^.]+$'), ''),
+      title:
+          title.isNotEmpty ? title : name.replaceAll(RegExp(r'\.[^.]+$'), ''),
       artist: artist.isNotEmpty ? artist : 'Downloaded file',
       url: url,
     );
@@ -897,7 +1063,8 @@ class DownloadManager extends ChangeNotifier {
   Future<void> _run(DownloadTask task) async {
     if (!await _wifiOk()) {
       task.state = DownloadState.failed;
-      task.error = 'Wi-Fi only is on and no Wi-Fi/Ethernet connection was found.';
+      task.error =
+          'Wi-Fi only is on and no Wi-Fi/Ethernet connection was found.';
       notifyListeners();
       return;
     }
@@ -926,7 +1093,8 @@ class DownloadManager extends ChangeNotifier {
       if (res.statusCode == 200) existing = 0; // server ignored Range
       task.total = existing + (res.contentLength ?? 0);
       task.received = existing;
-      final sink = part.openWrite(mode: existing > 0 ? FileMode.append : FileMode.write);
+      final sink =
+          part.openWrite(mode: existing > 0 ? FileMode.append : FileMode.write);
       await for (final chunk in res.stream) {
         if (_pauseFlags[task.id] == true) {
           await sink.close();

@@ -17,6 +17,16 @@ import 'widgets.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Edge-to-edge like a native Samsung/iPhone music app: content draws
+  // behind transparent system bars, icons stay legible on the dark UI.
+  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    statusBarIconBrightness: Brightness.light,
+    systemNavigationBarColor: Colors.transparent,
+    systemNavigationBarIconBrightness: Brightness.light,
+    systemNavigationBarContrastEnforced: false,
+  ));
   await store.load();
   await initPlayer();
   if (!kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
@@ -98,7 +108,8 @@ ThemeData sabiTheme(bool dark) {
       style: FilledButton.styleFrom(
         shape: const StadiumBorder(),
         padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
-        textStyle: const TextStyle(fontFamily: 'Roboto', fontWeight: FontWeight.w700),
+        textStyle:
+            const TextStyle(fontFamily: 'Roboto', fontWeight: FontWeight.w700),
       ),
     ),
     chipTheme: ChipThemeData(
@@ -106,7 +117,8 @@ ThemeData sabiTheme(bool dark) {
       side: BorderSide.none,
       backgroundColor: dark ? const Color(0xFF23232E) : const Color(0xFFEDEAE6),
       selectedColor: kAccent.withValues(alpha: 0.22),
-      labelStyle: const TextStyle(fontFamily: 'Roboto', fontWeight: FontWeight.w600),
+      labelStyle:
+          const TextStyle(fontFamily: 'Roboto', fontWeight: FontWeight.w600),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
     ),
     bottomSheetTheme: BottomSheetThemeData(
@@ -117,23 +129,35 @@ ThemeData sabiTheme(bool dark) {
       showDragHandle: true,
     ),
     pageTransitionsTheme: const PageTransitionsTheme(builders: {
-      TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+      // Android predictive-back gesture (Samsung One UI feel); iOS-style
+      // swipe-back elsewhere. No web-page crossfades.
+      TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
       TargetPlatform.windows: CupertinoPageTransitionsBuilder(),
       TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
       TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
       TargetPlatform.linux: CupertinoPageTransitionsBuilder(),
     }),
     textTheme: const TextTheme(
-      labelLarge: TextStyle(fontFamily: 'Roboto', fontSize: 14, fontWeight: FontWeight.w600),
-      labelMedium: TextStyle(fontFamily: 'Roboto', fontSize: 12, fontWeight: FontWeight.w600),
-      labelSmall: TextStyle(fontFamily: 'Roboto', fontSize: 11, fontWeight: FontWeight.w600),
-      titleSmall: TextStyle(fontFamily: 'Roboto', fontSize: 14, fontWeight: FontWeight.w700),
+      labelLarge: TextStyle(
+          fontFamily: 'Roboto', fontSize: 14, fontWeight: FontWeight.w600),
+      labelMedium: TextStyle(
+          fontFamily: 'Roboto', fontSize: 12, fontWeight: FontWeight.w600),
+      labelSmall: TextStyle(
+          fontFamily: 'Roboto', fontSize: 11, fontWeight: FontWeight.w600),
+      titleSmall: TextStyle(
+          fontFamily: 'Roboto', fontSize: 14, fontWeight: FontWeight.w700),
       bodyLarge: TextStyle(fontFamily: 'Roboto', fontSize: 16, height: 1.45),
       bodySmall: TextStyle(fontFamily: 'Roboto', fontSize: 12, height: 1.4),
       headlineMedium: const TextStyle(
-          fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: -0.6, height: 1.15),
+          fontSize: 30,
+          fontWeight: FontWeight.w800,
+          letterSpacing: -0.6,
+          height: 1.15),
       headlineSmall: const TextStyle(
-          fontSize: 24, fontWeight: FontWeight.w800, letterSpacing: -0.4, height: 1.2),
+          fontSize: 24,
+          fontWeight: FontWeight.w800,
+          letterSpacing: -0.4,
+          height: 1.2),
       titleLarge: const TextStyle(
           fontSize: 21, fontWeight: FontWeight.w800, letterSpacing: -0.3),
       titleMedium: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
@@ -177,7 +201,6 @@ class RootScreen extends StatefulWidget {
 
 class _RootScreenState extends State<RootScreen> with TrayListener {
   late int _tab = store.startTab.clamp(0, 3);
-  bool _splashDone = false;
   bool _miniMode = false;
 
   @override
@@ -185,8 +208,8 @@ class _RootScreenState extends State<RootScreen> with TrayListener {
     super.initState();
     openYouTubeTrack = (ctx, Track t) => Navigator.push(
         ctx, MaterialPageRoute(builder: (_) => YouTubeScreen(track: t)));
-    openFullPlayer = (ctx) =>
-        Navigator.push(ctx, MaterialPageRoute(builder: (_) => const FullPlayerScreen()));
+    openFullPlayer = (ctx) => Navigator.push(
+        ctx, MaterialPageRoute(builder: (_) => const FullPlayerScreen()));
     openPlayerQueue = (ctx, queue, index) => Navigator.push(
         ctx,
         MaterialPageRoute(
@@ -195,7 +218,8 @@ class _RootScreenState extends State<RootScreen> with TrayListener {
     if (!kIsWeb && Platform.isAndroid) {
       const channel = MethodChannel('ng.olawande.sabiplay/widgets');
       channel.setMethodCallHandler((call) async {
-        if (call.method == 'widgetAction') _handleWidgetAction('${call.arguments}');
+        if (call.method == 'widgetAction')
+          _handleWidgetAction('${call.arguments}');
       });
       channel.invokeMethod<String>('initialAction').then((action) {
         if (action != null) {
@@ -204,9 +228,6 @@ class _RootScreenState extends State<RootScreen> with TrayListener {
         }
       }).catchError((_) => null);
     }
-    Future.delayed(const Duration(milliseconds: 1400), () {
-      if (mounted) setState(() => _splashDone = true);
-    });
   }
 
   void _handleWidgetAction(String action) {
@@ -228,8 +249,8 @@ class _RootScreenState extends State<RootScreen> with TrayListener {
         Navigator.push(
             context,
             MaterialPageRoute(
-                builder: (_) =>
-                    TrackListScreen(title: 'Liked Songs', tracks: store.liked)));
+                builder: (_) => TrackListScreen(
+                    title: 'Liked Songs', tracks: store.liked)));
       case 'offline':
         Navigator.push(context,
             MaterialPageRoute(builder: (_) => const DownloadsScreen()));
@@ -292,15 +313,17 @@ class _RootScreenState extends State<RootScreen> with TrayListener {
 
   @override
   Widget build(BuildContext context) {
-    if (!_splashDone) return const _Splash();
+    // Instant start: native launch screen covers load, no fake splash delay.
     if (!store.onboarded) {
       return OnboardingScreen(onDone: () => setState(() {}));
     }
     final pages = [
-      HomeScreen(onOpenMigration: _openMigration, onOpenDownloads: _openDownloads),
+      HomeScreen(
+          onOpenMigration: _openMigration, onOpenDownloads: _openDownloads),
       const ExploreScreen(),
       const SearchScreen(),
-      LibraryScreen(onOpenMigration: _openMigration, onOpenDownloads: _openDownloads),
+      LibraryScreen(
+          onOpenMigration: _openMigration, onOpenDownloads: _openDownloads),
     ];
     final wide = MediaQuery.of(context).size.width >= 900;
     final isDesktop =
@@ -315,17 +338,30 @@ class _RootScreenState extends State<RootScreen> with TrayListener {
         ? Row(children: [
             NavigationRail(
               selectedIndex: _tab,
-              onDestinationSelected: (i) => setState(() => _tab = i),
+              onDestinationSelected: (i) {
+                HapticFeedback.selectionClick();
+                setState(() => _tab = i);
+              },
               labelType: NavigationRailLabelType.all,
               leading: const Padding(
                 padding: EdgeInsets.symmetric(vertical: 16),
                 child: _Logo(size: 46),
               ),
               destinations: const [
-                NavigationRailDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: Text('Home')),
-                NavigationRailDestination(icon: Icon(Icons.explore_outlined), selectedIcon: Icon(Icons.explore), label: Text('Explore')),
-                NavigationRailDestination(icon: Icon(Icons.search), label: Text('Search')),
-                NavigationRailDestination(icon: Icon(Icons.library_music_outlined), selectedIcon: Icon(Icons.library_music), label: Text('Library')),
+                NavigationRailDestination(
+                    icon: Icon(Icons.home_outlined),
+                    selectedIcon: Icon(Icons.home),
+                    label: Text('Home')),
+                NavigationRailDestination(
+                    icon: Icon(Icons.explore_outlined),
+                    selectedIcon: Icon(Icons.explore),
+                    label: Text('Explore')),
+                NavigationRailDestination(
+                    icon: Icon(Icons.search), label: Text('Search')),
+                NavigationRailDestination(
+                    icon: Icon(Icons.library_music_outlined),
+                    selectedIcon: Icon(Icons.library_music),
+                    label: Text('Library')),
               ],
               trailing: Expanded(
                 child: Align(
@@ -335,15 +371,21 @@ class _RootScreenState extends State<RootScreen> with TrayListener {
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
                       if (isDesktop)
                         IconButton(
-                          icon: Icon(_miniMode ? Icons.fullscreen : Icons.picture_in_picture_alt),
-                          tooltip: _miniMode ? 'Exit mini player' : 'Mini player mode',
+                          icon: Icon(_miniMode
+                              ? Icons.fullscreen
+                              : Icons.picture_in_picture_alt),
+                          tooltip: _miniMode
+                              ? 'Exit mini player'
+                              : 'Mini player mode',
                           onPressed: _toggleMiniMode,
                         ),
                       IconButton(
                         icon: const Icon(Icons.settings_outlined),
                         tooltip: 'Settings',
-                        onPressed: () => Navigator.push(context,
-                            MaterialPageRoute(builder: (_) => const SettingsScreen())),
+                        onPressed: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (_) => const SettingsScreen())),
                       ),
                     ]),
                   ),
@@ -359,14 +401,14 @@ class _RootScreenState extends State<RootScreen> with TrayListener {
       bindings: {
         const SingleActivator(LogicalKeyboardKey.space): () =>
             player.playing ? player.pause() : player.play(),
-        const SingleActivator(LogicalKeyboardKey.arrowRight, control: true): () =>
-            player.next(),
-        const SingleActivator(LogicalKeyboardKey.arrowLeft, control: true): () =>
-            player.previous(),
+        const SingleActivator(LogicalKeyboardKey.arrowRight, control: true):
+            () => player.next(),
+        const SingleActivator(LogicalKeyboardKey.arrowLeft, control: true):
+            () => player.previous(),
         const SingleActivator(LogicalKeyboardKey.arrowUp, control: true): () =>
             player.setVolume((player.volume + 0.1).clamp(0.0, 1.0)),
-        const SingleActivator(LogicalKeyboardKey.arrowDown, control: true): () =>
-            player.setVolume((player.volume - 0.1).clamp(0.0, 1.0)),
+        const SingleActivator(LogicalKeyboardKey.arrowDown, control: true):
+            () => player.setVolume((player.volume - 0.1).clamp(0.0, 1.0)),
       },
       child: Focus(
         autofocus: true,
@@ -388,14 +430,14 @@ class _RootScreenState extends State<RootScreen> with TrayListener {
                         backgroundImage: NetworkImage(store.googlePhotoUrl!))
                     : const Icon(Icons.account_circle_outlined),
                 tooltip: 'Profile',
-                onPressed: () => Navigator.push(
-                    context, MaterialPageRoute(builder: (_) => const ProfileScreen())),
+                onPressed: () => Navigator.push(context,
+                    MaterialPageRoute(builder: (_) => const ProfileScreen())),
               ),
               IconButton(
                 icon: const Icon(Icons.settings_outlined),
                 tooltip: 'Settings',
-                onPressed: () => Navigator.push(
-                    context, MaterialPageRoute(builder: (_) => const SettingsScreen())),
+                onPressed: () => Navigator.push(context,
+                    MaterialPageRoute(builder: (_) => const SettingsScreen())),
               ),
             ],
           ),
@@ -404,7 +446,10 @@ class _RootScreenState extends State<RootScreen> with TrayListener {
               ? null
               : _FloatingNav(
                   selectedIndex: _tab,
-                  onSelected: (i) => setState(() => _tab = i),
+                  onSelected: (i) {
+                    HapticFeedback.selectionClick();
+                    setState(() => _tab = i);
+                  },
                 ),
         ),
       ),
@@ -443,7 +488,9 @@ class _FloatingNav extends StatelessWidget {
                     .withValues(alpha: 0.86),
                 borderRadius: BorderRadius.circular(32),
                 border: Border.all(
-                    color: dark ? Colors.white12 : Colors.black.withValues(alpha: 0.06)),
+                    color: dark
+                        ? Colors.white12
+                        : Colors.black.withValues(alpha: 0.06)),
                 boxShadow: [
                   BoxShadow(
                       color: Colors.black.withValues(alpha: 0.25),
@@ -470,11 +517,14 @@ class _FloatingNav extends StatelessWidget {
                                 : Colors.transparent,
                             borderRadius: BorderRadius.circular(26),
                           ),
-                          child: Column(mainAxisSize: MainAxisSize.min, children: [
+                          child:
+                              Column(mainAxisSize: MainAxisSize.min, children: [
                             Icon(
                               store.navIconStyle == 'outline'
                                   ? _items[i].$1
-                                  : (selectedIndex == i ? _items[i].$2 : _items[i].$1),
+                                  : (selectedIndex == i
+                                      ? _items[i].$2
+                                      : _items[i].$1),
                               size: 24,
                               color: selectedIndex == i
                                   ? kAccent
@@ -489,7 +539,9 @@ class _FloatingNav extends StatelessWidget {
                                       : FontWeight.w600,
                                   color: selectedIndex == i
                                       ? kAccent
-                                      : (dark ? Colors.white70 : Colors.black54),
+                                      : (dark
+                                          ? Colors.white70
+                                          : Colors.black54),
                                 )),
                           ]),
                         ),
@@ -519,29 +571,4 @@ class _Logo extends StatelessWidget {
         ),
         child: Icon(Icons.graphic_eq, color: kAccent, size: size * 0.6),
       );
-}
-
-class _Splash extends StatelessWidget {
-  const _Splash();
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: Center(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const _Logo(size: 104),
-          const SizedBox(height: 22),
-          Text('SabiPlay Music',
-              style: Theme.of(context)
-                  .textTheme
-                  .headlineMedium
-                  ?.copyWith(fontWeight: FontWeight.w900)),
-          const SizedBox(height: 6),
-          Text('Free • No ads from us • Your music, sabi style',
-              style: TextStyle(color: Colors.grey.shade500)),
-          const SizedBox(height: 28),
-          CircularProgressIndicator(color: kAccent),
-        ]),
-      ),
-    );
-  }
 }

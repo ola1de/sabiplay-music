@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 import 'lyrics.dart';
@@ -9,7 +10,7 @@ import 'models.dart';
 import 'player.dart';
 import 'queue_logic.dart';
 import 'services.dart';
-import 'settings_screen.dart' show SettingsScreen;
+import 'settings_screen.dart' show googleSignIn;
 import 'widgets.dart';
 
 String fmtDur(Duration d) {
@@ -17,7 +18,6 @@ String fmtDur(Duration d) {
   final s = (d.inSeconds % 60).toString().padLeft(2, '0');
   return '$m:$s';
 }
-
 
 /// Unified full-song player.
 /// - Local/downloaded/Audius/Jamendo tracks: native audio (background,
@@ -93,11 +93,12 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
       _ytError = null;
       _needsKey = false;
     });
-    var videoId = t.youtubeId;
+    var videoId = track.youtubeId ?? t.youtubeId;
     final yt = youtubeCatalog;
     if (videoId == null && yt != null) {
       try {
-        final results = await yt.searchTracks('${t.artist} ${t.title} official audio');
+        final results =
+            await yt.searchTracks('${t.artist} ${t.title} official audio');
         if (results.isNotEmpty) {
           videoId = results.first.youtubeId;
           if (videoId != null) metadataService.cacheYoutubeId(t, videoId);
@@ -109,11 +110,24 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
     if (!mounted) return;
     _ytSub?.cancel();
     _yt?.close();
+    _yt = null;
+    _ytPlaying = false;
+    if (videoId == null) {
+      // No API key / no match yet: NEVER mount the webview (that was the
+      // blank white "browser shell" box). Show artwork + setup card only.
+      setState(() {
+        _resolving = false;
+        _needsKey = true;
+      });
+      return;
+    }
     _yt = YoutubePlayerController(
       params: const YoutubePlayerParams(
         showControls: true,
         showFullscreenButton: true,
         enableCaption: true,
+        strictRelatedVideos: true,
+        color: 'white',
       ),
     );
     _ytSub = _yt!.stream.listen((v) {
@@ -123,21 +137,18 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
       if (v.playerState == PlayerState.ended) _next(auto: true);
     });
     setState(() => _resolving = false);
-    // Give the webview a moment to initialise, then load.
-    await Future.delayed(const Duration(milliseconds: 600));
+    await Future.delayed(const Duration(milliseconds: 350));
     if (!mounted || _yt == null) return;
-    if (videoId != null) {
-      await _yt!.loadVideoById(videoId: videoId);
-    } else if (mounted) {
-      // YouTube removed embed search-by-query; exact matching needs the
-      // user's free Data API key. Show one-tap setup instead of a preview.
-      setState(() => _needsKey = true);
-    }
+    await _yt!.loadVideoById(videoId: videoId);
   }
 
   Future<void> _next({bool auto = false}) async {
     final n = QueueLogic.nextIndex(
-        current: _index, length: _queue.length, repeat: _repeat, shuffle: _shuffle, auto: auto);
+        current: _index,
+        length: _queue.length,
+        repeat: _repeat,
+        shuffle: _shuffle,
+        auto: auto);
     if (n == null) return;
     if (n == _index && auto && _repeat == SabiRepeatMode.one) {
       if (isNative) {
@@ -166,7 +177,9 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
     if (_queue.isEmpty) {
       return const Scaffold(
           body: EmptyState(
-              icon: Icons.music_off, title: 'Nothing playing', message: 'Pick a song to start.'));
+              icon: Icons.music_off,
+              title: 'Nothing playing',
+              message: 'Pick a song to start.'));
     }
     final t = track;
     final radius = switch (store.playerStyle) {
@@ -178,7 +191,9 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
       appBar: AppBar(
         title: Text(
           isNative
-              ? (t.isLocal ? 'Offline • Downloaded' : 'Full song • ${t.source.name}')
+              ? (t.isLocal
+                  ? 'Offline • Downloaded'
+                  : 'Full song • ${t.source.name}')
               : 'Full song • YouTube',
           style: const TextStyle(fontSize: 15, fontFamily: 'Roboto'),
         ),
@@ -193,10 +208,10 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                           track: t,
                           onSeek: isNative
                               ? null
-                              : (d) => _yt?.seekTo(seconds: d.inMilliseconds / 1000),
-                          positionStream: isNative
-                              ? null
-                              : _yt?.getCurrentPositionStream(),
+                              : (d) =>
+                                  _yt?.seekTo(seconds: d.inMilliseconds / 1000),
+                          positionStream:
+                              isNative ? null : _yt?.getCurrentPositionStream(),
                         ))),
           ),
           IconButton(
@@ -214,7 +229,9 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                           },
                         ))),
           ),
-          IconButton(icon: const Icon(Icons.more_vert), onPressed: () => showTrackMenu(context, t)),
+          IconButton(
+              icon: const Icon(Icons.more_vert),
+              onPressed: () => showTrackMenu(context, t)),
         ],
       ),
       body: Stack(children: [
@@ -223,15 +240,20 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
             child: ImageFiltered(
               imageFilter: ImageFilter.blur(sigmaX: 48, sigmaY: 48),
               child: t.artworkUrl!.startsWith('http')
-                  ? Image.network(t.artworkUrl!, fit: BoxFit.cover,
+                  ? Image.network(t.artworkUrl!,
+                      fit: BoxFit.cover,
                       errorBuilder: (_, __, ___) => const SizedBox())
-                  : Image.memory(File(t.artworkUrl!).readAsBytesSync(), fit: BoxFit.cover,
+                  : Image.file(File(t.artworkUrl!),
+                      fit: BoxFit.cover,
+                      cacheWidth: 720,
                       errorBuilder: (_, __, ___) => const SizedBox()),
             ),
           ),
         Positioned.fill(
             child: Container(
-                color: Theme.of(context).scaffoldBackgroundColor.withValues(alpha: 0.74))),
+                color: Theme.of(context)
+                    .scaffoldBackgroundColor
+                    .withValues(alpha: 0.74))),
         SafeArea(
           child: SingleChildScrollView(
             padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -255,23 +277,68 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                       child: AnimatedSwitcher(
                         duration: Motion.standard,
                         child: Artwork(
-                            key: ValueKey(t.id), url: t.artworkUrl, size: size, radius: radius),
+                            key: ValueKey(t.id),
+                            url: t.artworkUrl,
+                            size: size,
+                            radius: radius),
                       ),
                     ),
                   );
                 })
               else if (_yt != null)
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(20),
-                  child: YoutubePlayer(controller: _yt!, aspectRatio: 16 / 9),
+                // Actual YouTube playback only: dark, rounded, integrated
+                // into the player (no white webview flash).
+                Container(
+                  decoration: BoxDecoration(
+                    color: Colors.black,
+                    borderRadius: BorderRadius.circular(24),
+                    boxShadow: [
+                      BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.55),
+                          blurRadius: 36,
+                          offset: const Offset(0, 18)),
+                    ],
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(24),
+                    child: YoutubePlayer(controller: _yt!, aspectRatio: 16 / 9),
+                  ),
                 )
               else
-                const SizedBox(
-                    height: 220, child: Center(child: CircularProgressIndicator())),
+                // Native player look while resolving / awaiting API key:
+                // big artwork, exactly like a local track.
+                LayoutBuilder(builder: (context, c) {
+                  final size = c.maxWidth.clamp(200.0, 420.0);
+                  return Hero(
+                    tag: 'now-playing-artwork',
+                    child: Container(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(radius),
+                        boxShadow: [
+                          BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.55),
+                              blurRadius: 36,
+                              offset: const Offset(0, 18)),
+                        ],
+                      ),
+                      child: Artwork(
+                          url: t.artworkUrl, size: size, radius: radius),
+                    ),
+                  );
+                }),
               if (_resolving)
                 const Padding(
-                  padding: EdgeInsets.only(top: 12),
-                  child: Text('Finding the full song on YouTube…'),
+                  padding: EdgeInsets.only(top: 14),
+                  child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2)),
+                        SizedBox(width: 10),
+                        Text('Finding the full song…'),
+                      ]),
                 ),
               if (_needsKey)
                 Container(
@@ -286,60 +353,71 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                     border: Border.all(color: Colors.white10),
                   ),
                   child: Column(children: [
-                    const Text('One quick step to play full songs',
+                    const Text('Sign in with Google to play full songs',
                         style: TextStyle(
                             fontFamily: 'Roboto',
                             fontWeight: FontWeight.w900,
                             fontSize: 17)),
                     const SizedBox(height: 8),
                     Text(
-                      'Paste your free YouTube Data API key once (Google Cloud Console → project "SabiPlay Music" → Credentials → "SabiPlay YouTube Data API") and every song plays in full, automatically matched. Audius songs and your downloads already play with no key.',
+                      'One tap signs you in and every song plays in full, automatically matched — no API key to paste. Prefer guest mode? Audius songs and your downloads already play with no account.',
                       textAlign: TextAlign.center,
-                      style: TextStyle(color: Colors.grey.shade400, height: 1.45),
+                      style:
+                          TextStyle(color: Colors.grey.shade400, height: 1.45),
                     ),
                     const SizedBox(height: 14),
-                    Wrap(spacing: 10, runSpacing: 10, alignment: WrapAlignment.center, children: [
-                      FilledButton.icon(
-                        icon: const Icon(Icons.key),
-                        label: const Text('Paste API key in Settings'),
-                        onPressed: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                                builder: (_) => const SettingsScreen())),
-                      ),
-                      FilledButton.tonalIcon(
-                        icon: const Icon(Icons.smart_display),
-                        label: const Text('Search on YouTube'),
-                        onPressed: () => launchUrl(
-                          Uri.parse(
-                              'https://www.youtube.com/results?search_query=${Uri.encodeQueryComponent('${t.artist} ${t.title}')}'),
-                          mode: LaunchMode.externalApplication,
-                        ),
-                      ),
-                    ]),
+                    Wrap(
+                        spacing: 10,
+                        runSpacing: 10,
+                        alignment: WrapAlignment.center,
+                        children: [
+                          FilledButton.icon(
+                            icon: const Icon(Icons.login),
+                            label: const Text('Sign in with Google'),
+                            onPressed: () async {
+                              await googleSignIn(context);
+                              if (mounted && store.googleEmail != null) {
+                                await _startCurrent();
+                              }
+                            },
+                          ),
+                          FilledButton.tonalIcon(
+                            icon: const Icon(Icons.smart_display),
+                            label: const Text('Search on YouTube'),
+                            onPressed: () => launchUrl(
+                              Uri.parse(
+                                  'https://www.youtube.com/results?search_query=${Uri.encodeQueryComponent('${t.artist} ${t.title}')}'),
+                              mode: LaunchMode.externalApplication,
+                            ),
+                          ),
+                        ]),
                   ]),
                 ),
               if (_ytError != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 12),
-                  child: Text(_ytError!, style: TextStyle(color: Colors.red.shade300)),
+                  child: Text(_ytError!,
+                      style: TextStyle(color: Colors.red.shade300)),
                 ),
               const SizedBox(height: 22),
               Row(children: [
                 Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(t.title,
-                        style: Theme.of(context)
-                            .textTheme
-                            .headlineSmall
-                            ?.copyWith(fontWeight: FontWeight.w800),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis),
-                    Text('${t.artist}${t.album.isNotEmpty ? ' • ${t.album}' : ''}',
-                        style: TextStyle(color: Colors.grey.shade400),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis),
-                  ]),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(t.title,
+                            style: Theme.of(context)
+                                .textTheme
+                                .headlineSmall
+                                ?.copyWith(fontWeight: FontWeight.w800),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis),
+                        Text(
+                            '${t.artist}${t.album.isNotEmpty ? ' • ${t.album}' : ''}',
+                            style: TextStyle(color: Colors.grey.shade400),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis),
+                      ]),
                 ),
                 ListenableBuilder(
                   listenable: store,
@@ -351,8 +429,12 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                       key: ValueKey(store.isLiked(t)),
                       builder: (context, scale, child) =>
                           Transform.scale(scale: scale, child: child),
-                      child: Icon(store.isLiked(t) ? Icons.favorite : Icons.favorite_border,
-                          color: store.isLiked(t) ? kAccent : null, size: 30),
+                      child: Icon(
+                          store.isLiked(t)
+                              ? Icons.favorite
+                              : Icons.favorite_border,
+                          color: store.isLiked(t) ? kAccent : null,
+                          size: 30),
                     ),
                     onPressed: () => store.toggleLike(t),
                   ),
@@ -364,7 +446,8 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                   stream: player.positionStream,
                   builder: (context, snap) {
                     final pos = snap.data ?? Duration.zero;
-                    final dur = player.duration ?? Duration(seconds: t.durationSec);
+                    final dur =
+                        player.duration ?? Duration(seconds: t.durationSec);
                     return _seekBar(pos, dur, (d) => player.seek(d));
                   },
                 )
@@ -374,17 +457,21 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                   builder: (context, snap) {
                     final pos = snap.data ?? Duration.zero;
                     final dur = Duration(seconds: t.durationSec);
-                    return _seekBar(
-                        pos, dur, (d) => _yt!.seekTo(seconds: d.inMilliseconds / 1000));
+                    return _seekBar(pos, dur,
+                        (d) => _yt!.seekTo(seconds: d.inMilliseconds / 1000));
                   },
-                ),
+                )
+              else
+                _seekBar(
+                    Duration.zero, Duration(seconds: t.durationSec), (_) {}),
               ListenableBuilder(
                 listenable: player,
                 builder: (context, _) => Row(
                     mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                     children: [
                       IconButton(
-                        icon: Icon(Icons.shuffle, color: _shuffle ? kAccent : null),
+                        icon: Icon(Icons.shuffle,
+                            color: _shuffle ? kAccent : null),
                         onPressed: () => setState(() => _shuffle = !_shuffle),
                       ),
                       IconButton(
@@ -392,12 +479,17 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                           onPressed: _previous),
                       IconButton(
                         icon: PlayPauseIcon(
-                            playing: isNative ? player.playing : _ytPlaying, size: 76),
+                            playing: isNative ? player.playing : _ytPlaying,
+                            size: 76),
                         onPressed: () {
+                          HapticFeedback.mediumImpact();
                           if (isNative) {
                             player.playing ? player.pause() : player.play();
-                          } else {
+                          } else if (_yt != null) {
                             _ytPlaying ? _yt?.pauseVideo() : _yt?.playVideo();
+                          } else if (_needsKey) {
+                            toast(context,
+                                'Sign in with Google to play full songs — guest songs still play');
                           }
                         },
                       ),
@@ -406,7 +498,9 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                           onPressed: () => _next()),
                       IconButton(
                         icon: Icon(
-                          _repeat == SabiRepeatMode.one ? Icons.repeat_one : Icons.repeat,
+                          _repeat == SabiRepeatMode.one
+                              ? Icons.repeat_one
+                              : Icons.repeat,
                           color: _repeat == SabiRepeatMode.off ? null : kAccent,
                         ),
                         onPressed: () => setState(() {
@@ -509,7 +603,9 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             const Text('Sleep timer',
                 style: TextStyle(
-                    fontFamily: 'Roboto', fontSize: 20, fontWeight: FontWeight.w900)),
+                    fontFamily: 'Roboto',
+                    fontSize: 20,
+                    fontWeight: FontWeight.w900)),
             const SizedBox(height: 6),
             ValueListenableBuilder<Duration?>(
               valueListenable: player.sleepRemaining,
@@ -524,26 +620,31 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
               ),
             ),
             const SizedBox(height: 18),
-            Wrap(spacing: 10, runSpacing: 10, alignment: WrapAlignment.center, children: [
-              for (final m in [5, 10, 15, 30, 45, 60])
-                ActionChip(
-                  label: Text('$m min'),
-                  onPressed: () {
-                    player.setSleepTimer(Duration(minutes: m), stop: stop);
-                    Navigator.pop(ctx);
-                    toast(context, 'Sleep timer: $m minutes');
-                  },
-                ),
-              ActionChip(
-                avatar: const Icon(Icons.skip_next, size: 18),
-                label: const Text('End of track'),
-                onPressed: () {
-                  player.setSleepTimer(null, atTrackEnd: true, stop: stop);
-                  Navigator.pop(ctx);
-                  toast(context, 'Will ${stop ? 'stop' : 'pause'} at end of track');
-                },
-              ),
-            ]),
+            Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                alignment: WrapAlignment.center,
+                children: [
+                  for (final m in [5, 10, 15, 30, 45, 60])
+                    ActionChip(
+                      label: Text('$m min'),
+                      onPressed: () {
+                        player.setSleepTimer(Duration(minutes: m), stop: stop);
+                        Navigator.pop(ctx);
+                        toast(context, 'Sleep timer: $m minutes');
+                      },
+                    ),
+                  ActionChip(
+                    avatar: const Icon(Icons.skip_next, size: 18),
+                    label: const Text('End of track'),
+                    onPressed: () {
+                      player.setSleepTimer(null, atTrackEnd: true, stop: stop);
+                      Navigator.pop(ctx);
+                      toast(context,
+                          'Will ${stop ? 'stop' : 'pause'} at end of track');
+                    },
+                  ),
+                ]),
             const SizedBox(height: 18),
             Row(children: [
               const Text('Custom'),
@@ -561,7 +662,8 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
               const SizedBox(width: 8),
               FilledButton(
                 onPressed: () {
-                  player.setSleepTimer(Duration(minutes: customMins.round()), stop: stop);
+                  player.setSleepTimer(Duration(minutes: customMins.round()),
+                      stop: stop);
                   Navigator.pop(ctx);
                   toast(context, 'Sleep timer: ${customMins.round()} minutes');
                 },
@@ -613,7 +715,8 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
       ),
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8),
-        child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        child:
+            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
           Text(fmtDur(pos)),
           Text(fmtDur(dur)),
         ]),
@@ -629,25 +732,34 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
       if (t.genre.isNotEmpty) ('Genre', t.genre),
       if (t.isrc.isNotEmpty) ('ISRC', t.isrc),
       if (t.durationSec > 0) ('Duration', t.durationLabel),
-      ('Source', switch (t.source) {
-        TrackSource.local => 'Downloaded / local file (offline)',
-        TrackSource.audius => 'Audius (full stream)',
-        TrackSource.jamendo => 'Jamendo (full stream)',
-        TrackSource.youtube => 'YouTube (official embed)',
-        _ => 'Catalog metadata • full song via YouTube',
-      }),
+      (
+        'Source',
+        switch (t.source) {
+          TrackSource.local => 'Downloaded / local file (offline)',
+          TrackSource.audius => 'Audius (full stream)',
+          TrackSource.jamendo => 'Jamendo (full stream)',
+          TrackSource.youtube => 'YouTube (official embed)',
+          _ => 'Catalog metadata • full song via YouTube',
+        }
+      ),
     ];
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerHigh.withValues(alpha: 0.72),
+        color: Theme.of(context)
+            .colorScheme
+            .surfaceContainerHigh
+            .withValues(alpha: 0.72),
         borderRadius: BorderRadius.circular(24),
         border: Border.all(color: Colors.white10),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Text('Credits & details',
-            style: TextStyle(fontFamily: 'Roboto', fontWeight: FontWeight.w800, fontSize: 16)),
+            style: TextStyle(
+                fontFamily: 'Roboto',
+                fontWeight: FontWeight.w800,
+                fontSize: 16)),
         const SizedBox(height: 10),
         for (final r in rows)
           Padding(
@@ -655,8 +767,11 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
             child: Row(children: [
               SizedBox(
                   width: 92,
-                  child: Text(r.$1, style: TextStyle(color: Colors.grey.shade500))),
-              Expanded(child: Text(r.$2, style: const TextStyle(fontWeight: FontWeight.w600))),
+                  child: Text(r.$1,
+                      style: TextStyle(color: Colors.grey.shade500))),
+              Expanded(
+                  child: Text(r.$2,
+                      style: const TextStyle(fontWeight: FontWeight.w600))),
             ]),
           ),
       ]),
@@ -664,12 +779,12 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
   }
 }
 
-
 class QueueScreen extends StatelessWidget {
   final List<Track>? queue;
   final int currentIndex;
   final ValueChanged<int>? onJump;
-  const QueueScreen({super.key, this.queue, this.currentIndex = -1, this.onJump});
+  const QueueScreen(
+      {super.key, this.queue, this.currentIndex = -1, this.onJump});
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -681,7 +796,9 @@ class QueueScreen extends StatelessWidget {
           final current = queue != null ? currentIndex : player.index;
           if (tracks.isEmpty) {
             return const EmptyState(
-                icon: Icons.queue_music, title: 'Queue is empty', message: 'Songs you play will appear here.');
+                icon: Icons.queue_music,
+                title: 'Queue is empty',
+                message: 'Songs you play will appear here.');
           }
           return ReorderableListView.builder(
             itemCount: tracks.length,
@@ -726,7 +843,8 @@ class LyricsScreen extends StatefulWidget {
   final Track track;
   final ValueChanged<Duration>? onSeek;
   final Stream<Duration>? positionStream;
-  const LyricsScreen({super.key, required this.track, this.onSeek, this.positionStream});
+  const LyricsScreen(
+      {super.key, required this.track, this.onSeek, this.positionStream});
   @override
   State<LyricsScreen> createState() => _LyricsScreenState();
 }
@@ -775,7 +893,9 @@ class _LyricsScreenState extends State<LyricsScreen> {
               setState(() => _lastActive = -1);
             },
           ),
-          Center(child: Text('${_offset >= 0 ? '+' : ''}${_offset.toStringAsFixed(1)}s')),
+          Center(
+              child: Text(
+                  '${_offset >= 0 ? '+' : ''}${_offset.toStringAsFixed(1)}s')),
           IconButton(
             icon: const Icon(Icons.add),
             tooltip: 'Lyrics later (+0.1s)',
@@ -793,15 +913,20 @@ class _LyricsScreenState extends State<LyricsScreen> {
             child: ImageFiltered(
               imageFilter: ImageFilter.blur(sigmaX: 56, sigmaY: 56),
               child: t.artworkUrl!.startsWith('http')
-                  ? Image.network(t.artworkUrl!, fit: BoxFit.cover,
+                  ? Image.network(t.artworkUrl!,
+                      fit: BoxFit.cover,
                       errorBuilder: (_, __, ___) => const SizedBox())
-                  : Image.memory(File(t.artworkUrl!).readAsBytesSync(), fit: BoxFit.cover,
+                  : Image.file(File(t.artworkUrl!),
+                      fit: BoxFit.cover,
+                      cacheWidth: 720,
                       errorBuilder: (_, __, ___) => const SizedBox()),
             ),
           ),
         Positioned.fill(
             child: Container(
-                color: Theme.of(context).scaffoldBackgroundColor.withValues(alpha: 0.72))),
+                color: Theme.of(context)
+                    .scaffoldBackgroundColor
+                    .withValues(alpha: 0.72))),
         FutureBuilder<LyricsResult>(
           future: _future,
           builder: (context, snap) {
@@ -816,13 +941,15 @@ class _LyricsScreenState extends State<LyricsScreen> {
                 message:
                     'LRCLIB has no lyrics for "${t.title}" by ${t.artist} yet. Lyrics are shown only from real timestamped data — never guessed.',
                 actionLabel: 'Retry',
-                onAction: () => setState(() => _future = lyricsService.fetch(t)),
+                onAction: () =>
+                    setState(() => _future = lyricsService.fetch(t)),
               );
             }
             if (!result.hasSynced) {
               final plain = result.plain!.trim();
               final instrumental =
-                  plain.toLowerCase().contains('instrumental') && plain.length < 40;
+                  plain.toLowerCase().contains('instrumental') &&
+                      plain.length < 40;
               return ListView(padding: const EdgeInsets.all(24), children: [
                 Chip(
                     label: Text(instrumental
@@ -843,14 +970,19 @@ class _LyricsScreenState extends State<LyricsScreen> {
               stream: widget.positionStream ?? player.positionStream,
               builder: (context, posSnap) {
                 final rawPos = posSnap.data ?? player.position;
-                final pos = rawPos + Duration(milliseconds: (_offset * 1000).round());
+                final pos =
+                    rawPos + Duration(milliseconds: (_offset * 1000).round());
                 final active = activeLyricIndex(lines, pos);
-                if (active != _lastActive && active >= 0 && _scroll.hasClients) {
+                if (active != _lastActive &&
+                    active >= 0 &&
+                    _scroll.hasClients) {
                   _lastActive = active;
-                  final target =
-                      (active * _lineHeight) - (MediaQuery.of(context).size.height / 3);
-                  _scroll.animateTo(target.clamp(0.0, _scroll.position.maxScrollExtent),
-                      duration: Motion.slow, curve: Motion.curve);
+                  final target = (active * _lineHeight) -
+                      (MediaQuery.of(context).size.height / 3);
+                  _scroll.animateTo(
+                      target.clamp(0.0, _scroll.position.maxScrollExtent),
+                      duration: Motion.slow,
+                      curve: Motion.curve);
                 }
                 final highlight =
                     store.lyricsHighlightAccent ? kAccent : Colors.white;
@@ -890,10 +1022,12 @@ class _LyricsScreenState extends State<LyricsScreen> {
                           fontSize: isActive
                               ? store.lyricsFontSize + 5
                               : store.lyricsFontSize,
-                          fontWeight: isActive ? FontWeight.w900 : FontWeight.w700,
+                          fontWeight:
+                              isActive ? FontWeight.w900 : FontWeight.w700,
                           color: isActive
                               ? highlight
-                              : Colors.white.withValues(alpha: i < active ? 0.32 : 0.48),
+                              : Colors.white
+                                  .withValues(alpha: i < active ? 0.32 : 0.48),
                           height: 1.25,
                         ),
                         child: Text(line.text.isEmpty ? '♪' : line.text,
@@ -903,7 +1037,8 @@ class _LyricsScreenState extends State<LyricsScreen> {
                     return InkWell(
                       onTap: () => _seek(line.time -
                           Duration(milliseconds: (_offset * 1000).round())),
-                      child: Align(alignment: Alignment.centerLeft, child: text),
+                      child:
+                          Align(alignment: Alignment.centerLeft, child: text),
                     );
                   },
                 );
@@ -942,7 +1077,8 @@ class _YouTubeScreenState extends State<YouTubeScreen> {
     final yt = youtubeCatalog;
     if (videoId == null && yt != null) {
       try {
-        final results = await yt.searchTracks('${widget.track.artist} ${widget.track.title}');
+        final results = await yt
+            .searchTracks('${widget.track.artist} ${widget.track.title}');
         if (results.isNotEmpty) {
           videoId = results.first.youtubeId;
           _related = results.skip(1).toList();
@@ -956,7 +1092,7 @@ class _YouTubeScreenState extends State<YouTubeScreen> {
       setState(() {
         _loading = false;
         _error ??=
-            'Add your free YouTube Data API key in Settings to play full songs here, or open YouTube search in your browser.';
+            'Sign in with Google in Profile to play full songs here, or open YouTube search in your browser. Guest mode still plays Audius and downloads.';
       });
       return;
     }
@@ -985,9 +1121,22 @@ class _YouTubeScreenState extends State<YouTubeScreen> {
       appBar: AppBar(title: const Text('YouTube • Official player')),
       body: ListView(children: [
         if (_loading)
-          const Padding(padding: EdgeInsets.all(48), child: Center(child: CircularProgressIndicator()))
+          const Padding(
+              padding: EdgeInsets.all(48),
+              child: Center(child: CircularProgressIndicator()))
         else if (_controller != null)
-          YoutubePlayer(controller: _controller!, aspectRatio: 16 / 9)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Container(
+              decoration: BoxDecoration(
+                  color: Colors.black, borderRadius: BorderRadius.circular(24)),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(24),
+                child: YoutubePlayer(
+                    controller: _controller!, aspectRatio: 16 / 9),
+              ),
+            ),
+          )
         else
           Padding(
             padding: const EdgeInsets.all(24),
@@ -1009,9 +1158,13 @@ class _YouTubeScreenState extends State<YouTubeScreen> {
           ),
         Padding(
           padding: const EdgeInsets.all(20),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(t.title,
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+                style: Theme.of(context)
+                    .textTheme
+                    .titleLarge
+                    ?.copyWith(fontWeight: FontWeight.w800)),
             Text(t.artist, style: TextStyle(color: Colors.grey.shade400)),
             const SizedBox(height: 12),
             Container(
@@ -1032,7 +1185,8 @@ class _YouTubeScreenState extends State<YouTubeScreen> {
             const SizedBox(height: 16),
             Row(children: [
               FilledButton.tonalIcon(
-                icon: Icon(store.isLiked(t) ? Icons.favorite : Icons.favorite_border),
+                icon: Icon(
+                    store.isLiked(t) ? Icons.favorite : Icons.favorite_border),
                 label: const Text('Like'),
                 onPressed: () async {
                   await store.toggleLike(t);
@@ -1053,8 +1207,8 @@ class _YouTubeScreenState extends State<YouTubeScreen> {
           for (final r in _related.take(10))
             TrackTile(
               track: r,
-              onTap: () => Navigator.pushReplacement(
-                  context, MaterialPageRoute(builder: (_) => YouTubeScreen(track: r))),
+              onTap: () => Navigator.pushReplacement(context,
+                  MaterialPageRoute(builder: (_) => YouTubeScreen(track: r))),
             ),
         ],
         const SizedBox(height: 32),
