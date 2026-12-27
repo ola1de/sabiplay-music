@@ -55,7 +55,7 @@ class FakeDeezer extends DeezerCatalog {
 
 class FakeAudius extends AudiusCatalog {
   @override
-  Future<List<Track>> trending() async => rows('chart_tracks')
+  Future<List<Track>> trending({String? genre, bool verifiedOnly = false}) async => rows('chart_tracks')
       .skip(3)
       .map(Track.fromDeezer)
       .map(lt)

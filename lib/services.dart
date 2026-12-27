@@ -10,7 +10,7 @@ import 'lyrics.dart';
 import 'matcher.dart';
 import 'models.dart';
 
-const kUserAgent = 'SabiPlayMusic/1.0.1 (https://github.com/ola1de)';
+const kUserAgent = 'SabiPlayMusic/1.0.2 (https://github.com/ola1de)';
 
 /// ---------------------------------------------------------------------------
 /// Catalog adapters. Deezer works with no keys; YouTube needs the user's own
@@ -775,9 +775,37 @@ YouTubeCatalog? get youtubeCatalog => (youtubeAccessToken != null ||
 /// ---------------------------------------------------------------------------
 /// Audius: free legal full-song streams via the public API (no key needed).
 /// ---------------------------------------------------------------------------
+class AudiusPlaylist {
+  final String id;
+  final String title;
+  final String? artworkUrl;
+  final int trackCount;
+  final String creator;
+  const AudiusPlaylist(
+      {required this.id,
+      required this.title,
+      this.artworkUrl,
+      this.trackCount = 0,
+      this.creator = ''});
+}
+
 class AudiusCatalog implements MusicCatalog {
   static const _base = 'https://api.audius.co/v1';
   static const _app = 'app_name=SabiPlayMusic';
+
+  /// Genre shelves for discovery (Audius genre names).
+  static const genres = [
+    'Afrobeats',
+    'Hip-Hop/Rap',
+    'R&B/Soul',
+    'Electronic',
+    'Pop',
+    'Latin',
+    'Reggae',
+    'Rock',
+    'Jazz',
+    'Classical',
+  ];
 
   Track _track(Map<String, dynamic> j) {
     final user = (j['user'] as Map?)?.cast<String, dynamic>() ?? {};
@@ -793,6 +821,7 @@ class AudiusCatalog implements MusicCatalog {
       durationSec: (j['duration'] as num?)?.toInt() ?? 0,
       streamUrl: '$_base/tracks/$id/stream?$_app',
       source: TrackSource.audius,
+      verified: user['is_verified'] == true,
       genre: '${j['genre'] ?? ''}',
       year: '${j['release_date'] ?? ''}'.split('-').first,
     );
@@ -805,10 +834,62 @@ class AudiusCatalog implements MusicCatalog {
     if (res.statusCode != 200)
       throw Exception('Audius request failed (${res.statusCode})');
     final data = (jsonDecode(res.body)['data'] as List?) ?? [];
-    return data.map((e) => _track((e as Map).cast<String, dynamic>())).toList();
+    return data
+        .map((e) => (e as Map).cast<String, dynamic>())
+        // Respect artist API-access opt-outs: only streamable tracks.
+        .where((j) => j['is_streamable'] != false)
+        .map(_track)
+        .toList();
   }
 
-  Future<List<Track>> trending() => _list('/tracks/trending?$_app&limit=25');
+  Future<List<Track>> trending({String? genre, bool verifiedOnly = false}) async {
+    final g = genre == null
+        ? ''
+        : '&genre=${Uri.encodeQueryComponent(genre)}';
+    final tracks = await _list('/tracks/trending?$_app&limit=50$g');
+    final filtered =
+        verifiedOnly ? tracks.where((t) => t.verified).toList() : tracks;
+    return filtered.take(25).toList();
+  }
+
+  Future<List<AudiusPlaylist>> trendingPlaylists() async {
+    final res = await http.get(
+        Uri.parse('$_base/playlists/trending?$_app&limit=20'),
+        headers: {'User-Agent': kUserAgent}).timeout(
+        const Duration(seconds: 20));
+    if (res.statusCode != 200) return [];
+    final data = (jsonDecode(res.body)['data'] as List?) ?? [];
+    return data.map((e) {
+      final j = (e as Map).cast<String, dynamic>();
+      final art = (j['artwork'] as Map?)?.cast<String, dynamic>() ?? {};
+      final user = (j['user'] as Map?)?.cast<String, dynamic>() ?? {};
+      return AudiusPlaylist(
+        id: '${j['id']}',
+        title: '${j['playlist_name'] ?? 'Audius playlist'}',
+        artworkUrl:
+            (art['1000x1000'] ?? art['480x480'] ?? art['150x150']) as String?,
+        trackCount: ((j['tracks'] as List?) ?? []).length,
+        creator: '${user['name'] ?? ''}',
+      );
+    }).toList();
+  }
+
+  Future<List<Track>> playlistTracks(String playlistId) async {
+    final res = await http.get(
+        Uri.parse('$_base/playlists/$playlistId?$_app'),
+        headers: {'User-Agent': kUserAgent}).timeout(
+        const Duration(seconds: 20));
+    if (res.statusCode != 200) return [];
+    final data = (jsonDecode(res.body)['data'] as List?) ?? [];
+    if (data.isEmpty) return [];
+    final first = (data.first as Map).cast<String, dynamic>();
+    final tracks = (first['tracks'] as List?) ?? [];
+    return tracks
+        .map((e) => (e as Map).cast<String, dynamic>())
+        .where((j) => j['is_streamable'] != false)
+        .map(_track)
+        .toList();
+  }
 
   @override
   Future<List<Track>> searchTracks(String q) =>
@@ -828,7 +909,7 @@ class JamendoCatalog implements MusicCatalog {
   @override
   Future<List<Track>> searchTracks(String q) async {
     final uri = Uri.parse(
-        'https://api.jamendo.com/v3.0/tracks/?client_id=$clientId&format=json&limit=25&search=${Uri.encodeQueryComponent(q)}&audioformat=mp32');
+        'https://api.jamendo.com/v3.0/tracks/?client_id=$clientId&format=json&limit=25&search=${Uri.encodeQueryComponent(q)}&audioformat=mp32&include=musicinfo+licenses');
     final res = await http.get(uri, headers: {
       'User-Agent': kUserAgent
     }).timeout(const Duration(seconds: 20));
@@ -849,6 +930,9 @@ class JamendoCatalog implements MusicCatalog {
             ? j['audiodownload'] as String?
             : null,
         source: TrackSource.jamendo,
+        // Jamendo requires attribution + licence display (CC, non-commercial
+        // free tier). Surfaced in player details; see Settings note.
+        license: '${j['license_ccurl'] ?? 'Creative Commons (Jamendo)'}',
         year: '${j['releasedate'] ?? ''}'.split('-').first,
       );
     }).toList();
@@ -866,9 +950,12 @@ class JamendoCatalog implements MusicCatalog {
 class ArchiveCatalog implements MusicCatalog {
   @override
   Future<List<Track>> searchTracks(String q) async {
-    final query = Uri.encodeQueryComponent('($q) AND mediatype:audio');
+    // Strict licence filter: Creative Commons / public-domain items only.
+    // Uncleared mainstream re-uploads on Archive are never surfaced.
+    final query = Uri.encodeQueryComponent(
+        '($q) AND mediatype:audio AND (licenseurl:*creativecommons.org* OR licenseurl:*publicdomain*)');
     final uri = Uri.parse(
-        'https://archive.org/advancedsearch.php?q=$query&fl[]=identifier&fl[]=title&fl[]=creator&rows=8&output=json');
+        'https://archive.org/advancedsearch.php?q=$query&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=licenseurl&rows=8&output=json');
     final res = await http.get(uri, headers: {
       'User-Agent': kUserAgent
     }).timeout(const Duration(seconds: 20));
@@ -896,6 +983,7 @@ class ArchiveCatalog implements MusicCatalog {
               streamUrl:
                   'https://archive.org/download/$id/${Uri.encodeComponent(name)}',
               source: TrackSource.archive,
+              license: '${j['licenseurl'] ?? 'Creative Commons / public domain'}',
             );
           }
         }
@@ -920,6 +1008,34 @@ JamendoCatalog? get jamendoCatalog => store.jamendoClientId.isEmpty
     ? null
     : JamendoCatalog(store.jamendoClientId);
 
+/// Audiomack provider slot. The Audiomack Data API (OAuth 1.0a consumer
+/// key/secret, official streaming_url) is the strongest legal route to
+/// mainstream Afrobeats full songs, but keys require Audiomack approval —
+/// a parent/user decision, not shipped code. This slot defines the exact
+/// integration point: once keys are granted, implement [MusicCatalog]
+/// here (search/charts/genres, request streaming_url just before play,
+/// label tracks TrackSource.audiomack) and add it to findAdFreeMatch
+/// priority ahead of YouTube. Until then it stays inert: no unofficial
+/// endpoints, no scraping.
+class AudiomackCatalog implements MusicCatalog {
+  final String consumerKey;
+  final String consumerSecret;
+  const AudiomackCatalog(
+      {required this.consumerKey, required this.consumerSecret});
+  bool get isConfigured => consumerKey.isNotEmpty && consumerSecret.isNotEmpty;
+  @override
+  Future<List<Track>> searchTracks(String q) async => [];
+  @override
+  Future<List<Album>> searchAlbums(String q) async => [];
+  @override
+  Future<List<Artist>> searchArtists(String q) async => [];
+  @override
+  Future<List<RemotePlaylist>> searchPlaylists(String q) async => [];
+}
+
+/// Null until Audiomack grants consumer keys (see AudiomackCatalog).
+AudiomackCatalog? get audiomackCatalog => null;
+
 /// Spotube-style source priority, legal sources only: local/downloaded,
 /// Audius and Jamendo direct audio before the official YouTube embed.
 String sourceLabel(Track t) {
@@ -928,12 +1044,20 @@ String sourceLabel(Track t) {
     TrackSource.audius => 'Audius • ad-free',
     TrackSource.jamendo => 'Jamendo • ad-free',
     TrackSource.archive => 'Internet Archive • ad-free',
+    TrackSource.audiomack => 'Audiomack • ad-free',
     TrackSource.youtube => 'YouTube • ads may show',
     TrackSource.local => 'Offline • ad-free',
-    _ => store.preferAdFreeSources
-        ? 'Ad-free first • YouTube fallback'
-        : 'YouTube • ads may show',
+    _ => 'Full song',
   };
+}
+
+/// Short, never-truncated label for the player header.
+String playerHeaderLabel(Track t,
+    {required bool native, required bool hasVideo}) {
+  if (native) return sourceLabel(t);
+  if (hasVideo) return 'YouTube';
+  if (t.album.isNotEmpty && t.album.length <= 24) return t.album;
+  return 'Now playing';
 }
 
 String _normMatch(String v) => v

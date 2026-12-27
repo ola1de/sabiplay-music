@@ -42,22 +42,27 @@ void Function(BuildContext, List<Track>, int)? openPlayerQueue;
 void Function(BuildContext, Track)? openArtistTrack;
 void Function(BuildContext, Track)? openAlbumTrack;
 
+SnackBar _sabiSnack(String msg, {SnackBarAction? action, int seconds = 2}) =>
+    SnackBar(
+      content: Text(msg,
+          style: const TextStyle(color: Colors.white, fontSize: 14)),
+      backgroundColor: const Color(0xFF23232E),
+      behavior: SnackBarBehavior.floating,
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      duration: Duration(seconds: seconds),
+      action: action,
+    );
+
 void toastUndo(BuildContext context, String msg, VoidCallback onUndo) {
-  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-    content: Text(msg),
-    behavior: SnackBarBehavior.floating,
-    duration: const Duration(seconds: 4),
-    action: SnackBarAction(label: 'Undo', onPressed: onUndo),
-  ));
+  ScaffoldMessenger.of(context).showSnackBar(_sabiSnack(msg,
+      seconds: 4,
+      action: SnackBarAction(
+          label: 'Undo', textColor: kAccent, onPressed: onUndo)));
 }
 
 void toast(BuildContext context, String msg) {
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(
-        content: Text(msg),
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 2)),
-  );
+  ScaffoldMessenger.of(context).showSnackBar(_sabiSnack(msg));
 }
 
 class Artwork extends StatelessWidget {

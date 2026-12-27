@@ -102,6 +102,7 @@ class _HomeScreenState extends State<HomeScreen> {
   late Future<List<Artist>> _artists;
   late Future<List<Map<String, dynamic>>> _genres;
   late Future<List<Track>> _audius;
+  String? _audiusGenre;
 
   @override
   void initState() {
@@ -114,7 +115,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _releases = deezer.newReleases();
     _artists = deezer.chartArtists();
     _genres = deezer.genres();
-    _audius = audius.trending();
+    _audius = audius.trending(genre: _audiusGenre);
   }
 
   String get _greeting {
@@ -325,6 +326,33 @@ class _HomeScreenState extends State<HomeScreen> {
         const SectionHeader(
             title: 'Free full songs • Audius',
             subtitle: 'Direct streams — background play, no YouTube needed'),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+          child: Row(children: [
+            for (final g in <String?>[
+              null,
+              'Afrobeats',
+              'Hip-Hop/Rap',
+              'R&B/Soul',
+              'Electronic',
+              'Pop',
+              'Latin',
+              'Reggae',
+            ])
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: ChoiceChip(
+                  label: Text(g ?? 'All'),
+                  selected: _audiusGenre == g,
+                  onSelected: (_) => setState(() {
+                    _audiusGenre = g;
+                    _audius = audius.trending(genre: g);
+                  }),
+                ),
+              ),
+          ]),
+        ),
         FutureBuilder<List<Track>>(
           future: _audius,
           builder: (context, snap) {
@@ -338,7 +366,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 MediaCard(
                   artworkUrl: tracks[i].artworkUrl,
                   title: tracks[i].title,
-                  subtitle: tracks[i].artist,
+                  subtitle:
+                      '${tracks[i].verified ? '✓ ' : ''}${tracks[i].artist}',
                   overlay: true,
                   onTap: () => openPlayerQueue?.call(context, tracks, i),
                 ),
@@ -527,6 +556,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
   late List<Future<List<Track>>> _moodArt;
   late Future<List<RemotePlaylist>> _playlists;
   late Future<List<Album>> _albums;
+  late Future<List<AudiusPlaylist>> _audiusPlaylists;
 
   @override
   void initState() {
@@ -538,6 +568,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
     _moodArt = [for (final m in moods) deezer.searchTracks(m.$2)];
     _playlists = deezer.searchPlaylists('afrobeats');
     _albums = deezer.chartAlbums();
+    _audiusPlaylists = audius.trendingPlaylists();
   }
 
   static const moods = [
@@ -673,6 +704,68 @@ class _ExploreScreenState extends State<ExploreScreen> {
                 ),
             ]);
           },
+        ),
+        const SectionHeader(
+            title: 'Audius playlists',
+            subtitle: 'Free full songs — direct streams, ad-free'),
+        FutureBuilder<List<AudiusPlaylist>>(
+          future: _audiusPlaylists,
+          builder: (context, snap) {
+            if (snap.hasError) return const SizedBox.shrink();
+            if (!snap.hasData) return const SkeletonRow();
+            return HScroll(children: [
+              for (final p in snap.data!.take(12))
+                MediaCard(
+                  artworkUrl: p.artworkUrl,
+                  title: p.title,
+                  subtitle: p.creator.isEmpty
+                      ? 'Audius • ad-free'
+                      : '${p.creator} • Audius',
+                  icon: Icons.queue_music,
+                  overlay: true,
+                  onTap: () async {
+                    final tracks = await audius.playlistTracks(p.id);
+                    if (!context.mounted || tracks.isEmpty) return;
+                    Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (_) => TrackListScreen(
+                                title: p.title,
+                                subtitle:
+                                    'Audius playlist • ad-free direct streams',
+                                tracks: tracks,
+                                artworkUrl: p.artworkUrl)));
+                  },
+                ),
+            ]);
+          },
+        ),
+        const SectionHeader(
+            title: 'Audius genres', subtitle: 'Verified + trending, ad-free'),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: Row(children: [
+            for (final g in AudiusCatalog.genres)
+              Padding(
+                padding: const EdgeInsets.only(right: 10),
+                child: ActionChip(
+                  label: Text(g),
+                  onPressed: () async {
+                    final tracks = await audius.trending(genre: g);
+                    if (!context.mounted) return;
+                    Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (_) => TrackListScreen(
+                                title: '$g • Audius',
+                                subtitle:
+                                    'Trending $g on Audius — ad-free direct streams',
+                                tracks: tracks)));
+                  },
+                ),
+              ),
+          ]),
         ),
         const SectionHeader(title: 'Top albums'),
         FutureBuilder<List<Album>>(

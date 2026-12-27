@@ -7,6 +7,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'auth_config.dart';
 import 'screens.dart' show fmtBytes;
 import 'services.dart';
 import 'widgets.dart';
@@ -15,7 +16,11 @@ bool _gsiInitialized = false;
 
 Future<void> _ensureGsi() async {
   if (_gsiInitialized) return;
-  await GoogleSignIn.instance.initialize();
+  // serverClientId (Web OAuth client ID, a public identifier) is REQUIRED
+  // on Android by google_sign_in 7.x; the Android OAuth client
+  // (ng.olawande.sabiplay + release SHA-1) authorizes the app itself.
+  await GoogleSignIn.instance
+      .initialize(serverClientId: googleServerClientId);
   _gsiInitialized = true;
 }
 
@@ -25,11 +30,13 @@ Future<void> googleSignIn(BuildContext context) async {
         'Google sign-in is available on Android. Guest mode works fully without it.');
     return;
   }
+  if (!googleSignInConfigured) {
+    toast(context,
+        "Google sign-in isn't set up in this build yet. Guest mode works fully without it.");
+    return;
+  }
   try {
     await _ensureGsi();
-    // Identity only: works with the Android OAuth client (package
-    // ng.olawande.sabiplay + release SHA-1). No serverClientId needed
-    // unless a backend must verify ID tokens.
     final account = await GoogleSignIn.instance.authenticate(scopeHint: const [
       'email',
       'profile',
@@ -58,14 +65,8 @@ Future<void> googleSignIn(BuildContext context) async {
     } catch (_) {}
     if (context.mounted) toast(context, 'Signed in as ${account.email}');
   } catch (e) {
-    if (context.mounted) {
-      final msg = '$e';
-      toast(
-          context,
-          msg.contains('canceled') || msg.contains('cancelled')
-              ? 'Google sign-in cancelled'
-              : 'Google sign-in failed: $msg');
-    }
+    // Never show raw exception text to the user.
+    if (context.mounted) toast(context, friendlyGoogleSignInError(e));
   }
 }
 
@@ -73,8 +74,10 @@ Future<void> googleSignOut() async {
   youtubeAccessToken = null;
   youtubeTokenRefresher = null;
   try {
-    await _ensureGsi();
-    await GoogleSignIn.instance.signOut();
+    if (googleSignInConfigured) {
+      await _ensureGsi();
+      await GoogleSignIn.instance.signOut();
+    }
   } catch (_) {}
   store.googleName = null;
   store.googleEmail = null;
@@ -115,8 +118,8 @@ class ProfileScreen extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.all(20),
             child: Column(children: [
-              googleAvatar(radius: 44),
-              const SizedBox(height: 12),
+              googleAvatar(radius: 36),
+              const SizedBox(height: 10),
               Text(store.googleName ?? 'SabiPlay listener',
                   style: Theme.of(context)
                       .textTheme
@@ -157,10 +160,10 @@ class ProfileScreen extends StatelessWidget {
             child: GridView.count(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              crossAxisCount: 2,
-              childAspectRatio: 1.7,
-              crossAxisSpacing: 12,
-              mainAxisSpacing: 12,
+              crossAxisCount: 3,
+              childAspectRatio: 1.45,
+              crossAxisSpacing: 8,
+              mainAxisSpacing: 8,
               children: [
                 _stat(context, '${store.totalPlays}', 'Songs played'),
                 _stat(context, store.topArtist ?? '—', 'Top artist'),
@@ -188,18 +191,28 @@ class ProfileScreen extends StatelessWidget {
 
   Widget _stat(BuildContext context, String value, String label) => Container(
         decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(18),
+          color: Colors.white.withValues(alpha: 0.04),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
         ),
-        padding: const EdgeInsets.all(14),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(value,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                  fontSize: 20, fontWeight: FontWeight.w900, color: kAccent)),
-          Text(label, style: TextStyle(color: Colors.grey.shade500)),
-        ]),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w900,
+                      color: kAccent)),
+              Text(label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style:
+                      TextStyle(fontSize: 11, color: Colors.grey.shade500)),
+            ]),
       );
 }
 
@@ -582,6 +595,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
               obscureText: true,
               decoration: const InputDecoration(
                   labelText: 'Jamendo client_id (optional, free full streams)',
+                  helperText:
+                      'Free from devportal.jamendo.com. Jamendo tracks are Creative Commons — attribution and licence are shown in player details. Free tier is non-commercial.',
+                  helperMaxLines: 3,
                   border: OutlineInputBorder()),
             ),
             const SizedBox(height: 12),

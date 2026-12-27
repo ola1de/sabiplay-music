@@ -1,7 +1,16 @@
 import 'dart:convert';
 
 /// Core data models for SabiPlay Music.
-enum TrackSource { deezer, local, youtube, imported, audius, jamendo, archive }
+enum TrackSource {
+  deezer,
+  local,
+  youtube,
+  imported,
+  audius,
+  jamendo,
+  archive,
+  audiomack // provider slot: activates once Audiomack grants API keys
+}
 
 class Track {
   final String id;
@@ -22,6 +31,8 @@ class Track {
   final String isrc;
   final int? artistId;
   final int? albumId;
+  final bool verified; // verified artist on the source platform (Audius)
+  final String license; // CC/PD licence label where the source requires it
 
   const Track({
     required this.id,
@@ -41,6 +52,8 @@ class Track {
     this.isrc = '',
     this.artistId,
     this.albumId,
+    this.verified = false,
+    this.license = '',
   });
 
   /// Deezer previews are no longer a listening mode (full-song-first).
@@ -91,6 +104,8 @@ class Track {
         source: source,
         artistId: artistId,
         albumId: albumId,
+        verified: verified,
+        license: license,
       );
 
   Map<String, dynamic> toJson() => {
@@ -111,6 +126,8 @@ class Track {
         'source': source.name,
         'artistId': artistId,
         'albumId': albumId,
+        'verified': verified,
+        'license': license,
       };
 
   factory Track.fromJson(Map<String, dynamic> j) => Track(
@@ -134,6 +151,8 @@ class Track {
         ),
         artistId: (j['artistId'] as num?)?.toInt(),
         albumId: (j['albumId'] as num?)?.toInt(),
+        verified: j['verified'] == true,
+        license: '${j['license'] ?? ''}',
       );
 
   factory Track.fromDeezer(Map<String, dynamic> j) {

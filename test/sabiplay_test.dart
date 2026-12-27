@@ -1,5 +1,6 @@
 import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sabiplay_music/auth_config.dart';
 import 'package:sabiplay_music/lyrics.dart';
 import 'package:sabiplay_music/matcher.dart';
 import 'package:sabiplay_music/models.dart';
@@ -224,6 +225,82 @@ void main() {
           streamUrl: 'https://example.com/b.mp3');
       expect(adFreeMatchScore(wanted, good), greaterThanOrEqualTo(70));
       expect(adFreeMatchScore(wanted, bad), lessThan(70));
+    });
+  });
+
+  group('Google sign-in config + friendly errors', () {
+    test('serverClientId format gate', () {
+      // Empty until Web OAuth client ID is embedded; must never look valid.
+      expect(googleSignInConfigured,
+          googleServerClientId.endsWith('.apps.googleusercontent.com'));
+    });
+    test('raw exceptions never reach UI', () {
+      final raw = Exception(
+          'GoogleSignInException(code GoogleSignInExceptionCode.clientConfigurationError, serverClientId must be provided on Android, null)');
+      final msg = friendlyGoogleSignInError(raw);
+      expect(msg.contains('serverClientId'), isFalse);
+      expect(msg.contains('GoogleSignInException'), isFalse);
+      expect(msg, contains('Guest mode'));
+    });
+    test('cancel and network map to friendly copy', () {
+      expect(friendlyGoogleSignInError(Exception('canceled')),
+          'Sign-in cancelled');
+      expect(friendlyGoogleSignInError(Exception('network error')),
+          contains('connection'));
+      expect(friendlyGoogleSignInError(null), contains("Couldn't sign in"));
+    });
+  });
+
+  group('Player header label', () {
+    test('short labels, no truncation-prone text', () {
+      final catalog = Track(
+          id: 'c', title: 'Infinity', artist: 'Olamide', album: 'Carpe Diem');
+      expect(playerHeaderLabel(catalog, native: false, hasVideo: true),
+          'YouTube');
+      expect(playerHeaderLabel(catalog, native: false, hasVideo: false),
+          'Carpe Diem');
+      final yt = Track(
+          id: 'y',
+          title: 'X',
+          artist: 'Y',
+          source: TrackSource.youtube);
+      expect(sourceLabel(yt), 'YouTube • ads may show');
+      expect(sourceLabel(catalog), 'Full song');
+      expect(sourceLabel(catalog).length, lessThan(20));
+    });
+  });
+
+  group('Source providers v1.0.2', () {
+    test('Audiomack slot inert until keys granted', () async {
+      expect(audiomackCatalog, isNull);
+      const slot = AudiomackCatalog(consumerKey: '', consumerSecret: '');
+      expect(slot.isConfigured, isFalse);
+      expect(await slot.searchTracks('olamide'), isEmpty);
+      final t = Track(
+          id: 'am-1',
+          title: 'X',
+          artist: 'Y',
+          source: TrackSource.audiomack);
+      expect(sourceLabel(t), 'Audiomack • ad-free');
+    });
+    test('verified + licence survive JSON round-trip', () {
+      final t = Track(
+          id: 'a1',
+          title: 'Song',
+          artist: 'Artist',
+          source: TrackSource.audius,
+          verified: true,
+          license: 'CC BY');
+      final back = Track.fromJson(t.toJson());
+      expect(back.verified, isTrue);
+      expect(back.license, 'CC BY');
+      expect(back.source, TrackSource.audius);
+    });
+    test('Audius genre shelves include Afrobeats', () {
+      expect(AudiusCatalog.genres, contains('Afrobeats'));
+    });
+    test('google sign-in configured with embedded Web client ID', () {
+      expect(googleSignInConfigured, isTrue);
     });
   });
 }

@@ -46,7 +46,7 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
   bool _needsKey = false;
   Track? _enriched;
   String? _videoId;
-  bool _videoRevealed = false;
+  bool _showVideo = false;
 
   Track get track => _enriched ?? _queue[_index];
   bool get isNative => track.playableUri != null;
@@ -69,7 +69,7 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
     super.dispose();
   }
 
-  Future<void> _startCurrent() async {
+  Future<void> _startCurrent({bool autoplayVideo = false}) async {
     _enriched = null;
     final t = _queue[_index];
     metadataService.enrich(t).then((e) {
@@ -81,7 +81,7 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
       _yt?.close();
       _yt = null;
       _videoId = null;
-      _videoRevealed = false;
+      _showVideo = false;
       await player.playTracks(_queue, _index);
       if (mounted) setState(() {});
       return;
@@ -96,15 +96,15 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
     }
     await player.pause();
     player.onSleepExpire = () async => _yt?.pauseVideo();
-    await _startYouTube(t);
+    await _startYouTube(t, autoplayVideo: autoplayVideo);
   }
 
-  Future<void> _startYouTube(Track t) async {
+  Future<void> _startYouTube(Track t, {bool autoplayVideo = false}) async {
     setState(() {
       _resolving = true;
       _ytError = null;
       _needsKey = false;
-      _videoRevealed = false;
+      _showVideo = false;
       _videoId = null;
     });
     var videoId = track.youtubeId ?? t.youtubeId;
@@ -117,8 +117,9 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
           videoId = results.first.youtubeId;
           if (videoId != null) metadataService.cacheYoutubeId(t, videoId);
         }
-      } catch (e) {
-        _ytError = '$e';
+      } catch (_) {
+        _ytError =
+            "Couldn't reach YouTube. Check your connection and try again.";
       }
     }
     if (!mounted) return;
@@ -131,6 +132,12 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
       _videoId = videoId;
       _needsKey = videoId == null;
     });
+    // Queue advance from Video view stays in Video view and autoplays,
+    // with the official player visible.
+    if (autoplayVideo && videoId != null && mounted) {
+      setState(() => _showVideo = true);
+      await _revealVideo();
+    }
   }
 
   Future<void> _revealVideo() async {
@@ -155,7 +162,7 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
       if (playing != _ytPlaying) setState(() => _ytPlaying = playing);
       if (v.playerState == PlayerState.ended) _next(auto: true);
     });
-    setState(() => _videoRevealed = true);
+    if (mounted) setState(() => _showVideo = true);
     await Future.delayed(const Duration(milliseconds: 250));
     if (!mounted || _yt == null) return;
     await _yt!.loadVideoById(videoId: videoId);
@@ -179,16 +186,18 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
       }
       return;
     }
+    final wasVideo = _showVideo;
     setState(() => _index = n);
-    await _startCurrent();
+    await _startCurrent(autoplayVideo: wasVideo);
   }
 
   Future<void> _previous() async {
     final p = QueueLogic.previousIndex(
         current: _index, length: _queue.length, repeat: _repeat);
     if (p == null) return;
+    final wasVideo = _showVideo;
     setState(() => _index = p);
-    await _startCurrent();
+    await _startCurrent(autoplayVideo: wasVideo);
   }
 
   @override
@@ -208,7 +217,10 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
     };
     return Scaffold(
       appBar: AppBar(
-        title: Text(sourceLabel(t),
+        title: Text(
+            playerHeaderLabel(t,
+                native: isNative, hasVideo: _videoId != null),
+            maxLines: 1,
             style: const TextStyle(fontSize: 14, fontFamily: 'Roboto')),
         actions: [
           IconButton(
@@ -300,8 +312,13 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 24),
             child: Column(children: [
               const SizedBox(height: 8),
+              if (!isNative && _videoId != null) ...[
+                _songVideoToggle(),
+                const SizedBox(height: 16),
+              ],
               GestureDetector(
                 onHorizontalDragEnd: (d) {
+                  if (_showVideo) return;
                   final v = d.primaryVelocity ?? 0;
                   if (v < -300) {
                     HapticFeedback.lightImpact();
@@ -313,10 +330,17 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                   }
                 },
                 onVerticalDragEnd: (d) {
+                  if (_showVideo) return;
                   if ((d.primaryVelocity ?? 0) > 400)
                     Navigator.maybePop(context);
                 },
                 child: LayoutBuilder(builder: (context, c) {
+                  if (_showVideo && !isNative && _videoId != null) {
+                    return AnimatedSwitcher(
+                      duration: Motion.standard,
+                      child: _videoView(context, t, c.maxWidth),
+                    );
+                  }
                   final size = (c.maxWidth * 0.82).clamp(220.0, 360.0);
                   return Hero(
                     tag: 'now-playing-artwork',
@@ -511,6 +535,9 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                           } else if (_yt != null) {
                             _ytPlaying ? _yt?.pauseVideo() : _yt?.playVideo();
                           } else if (_videoId != null) {
+                            // Song view + play => switch to Video view so
+                            // the official player is visible while playing.
+                            setState(() => _showVideo = true);
                             _revealVideo();
                           } else if (_needsKey) {
                             toast(context,
@@ -538,10 +565,6 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                       ),
                     ]),
               ),
-              if (!isNative && _videoId != null) ...[
-                const SizedBox(height: 18),
-                _videoCard(context, t),
-              ],
               const SizedBox(height: 28),
             ]),
           ),
@@ -550,59 +573,114 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
     );
   }
 
-  Widget _videoCard(BuildContext context, Track t) {
+  /// YouTube Music-style Song/Video toggle. Song view is artwork only;
+  /// Video view shows the official embed (visible while playing, per
+  /// YouTube terms). Switching back to Song pauses the video — playback
+  /// is never hidden.
+  Widget _songVideoToggle() {
+    Widget seg(String label, IconData icon, bool selected, VoidCallback onTap) {
+      return GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: Motion.fast,
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+          decoration: BoxDecoration(
+            color: selected ? kAccent : Colors.transparent,
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon,
+                size: 16, color: selected ? Colors.white : Colors.grey.shade400),
+            const SizedBox(width: 6),
+            Text(label,
+                style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: selected ? Colors.white : Colors.grey.shade400)),
+          ]),
+        ),
+      );
+    }
+
     return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Padding(
-            padding: EdgeInsets.only(left: 4, bottom: 8),
-            child: Text('Video • YouTube • ads may show',
-                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-          ),
-          Container(
-            decoration: BoxDecoration(
-              color: Colors.black,
-              borderRadius: BorderRadius.circular(20),
-              boxShadow: [
-                BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.45),
-                    blurRadius: 24,
-                    offset: const Offset(0, 12)),
-              ],
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(20),
-              child: _videoRevealed && _yt != null
-                  ? YoutubePlayer(controller: _yt!, aspectRatio: 16 / 9)
-                  : AspectRatio(
-                      aspectRatio: 16 / 9,
-                      child: InkWell(
-                        onTap: _revealVideo,
-                        child: Stack(fit: StackFit.expand, children: [
-                          Image.network(
-                            'https://i.ytimg.com/vi/$_videoId/hqdefault.jpg',
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => Artwork(
-                                url: t.artworkUrl, size: 420, radius: 0),
-                          ),
-                          Container(
-                              color: Colors.black.withValues(alpha: 0.28)),
-                          const Center(
-                            child: CircleAvatar(
-                              radius: 28,
-                              backgroundColor: Colors.black54,
-                              child: Icon(Icons.play_arrow,
-                                  color: Colors.white, size: 34),
-                            ),
-                          ),
-                        ]),
-                      ),
-                    ),
-            ),
-          ),
+      child: Container(
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.06),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          seg('Song', Icons.music_note, !_showVideo, () async {
+            if (!_showVideo) return;
+            final wasPlaying = _ytPlaying;
+            await _yt?.pauseVideo();
+            if (!mounted) return;
+            setState(() => _showVideo = false);
+            if (wasPlaying) {
+              toast(context, 'Video paused — YouTube playback stays visible');
+            }
+          }),
+          seg('Video', Icons.smart_display, _showVideo, () {
+            if (_showVideo) return;
+            HapticFeedback.selectionClick();
+            setState(() => _showVideo = true);
+            _revealVideo();
+          }),
         ]),
       ),
+    );
+  }
+
+  Widget _videoView(BuildContext context, Track t, double width) {
+    return Column(
+      key: const ValueKey('video-view'),
+      children: [
+        Container(
+          width: width,
+          decoration: BoxDecoration(
+            color: Colors.black,
+            borderRadius: BorderRadius.circular(20),
+            boxShadow: [
+              BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.45),
+                  blurRadius: 24,
+                  offset: const Offset(0, 12)),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(20),
+            child: _yt != null
+                ? YoutubePlayer(controller: _yt!, aspectRatio: 16 / 9)
+                : AspectRatio(
+                    aspectRatio: 16 / 9,
+                    child: InkWell(
+                      onTap: _revealVideo,
+                      child: Stack(fit: StackFit.expand, children: [
+                        Image.network(
+                          'https://i.ytimg.com/vi/$_videoId/hqdefault.jpg',
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) =>
+                              Artwork(url: t.artworkUrl, size: width, radius: 0),
+                        ),
+                        Container(color: Colors.black.withValues(alpha: 0.28)),
+                        const Center(
+                          child: CircleAvatar(
+                            radius: 28,
+                            backgroundColor: Colors.black54,
+                            child: Icon(Icons.play_arrow,
+                                color: Colors.white, size: 34),
+                          ),
+                        ),
+                      ]),
+                    ),
+                  ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Text('YouTube • ads may show',
+            style: TextStyle(fontSize: 12, color: Colors.grey.shade500)),
+      ],
     );
   }
 
@@ -812,6 +890,12 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
       if (t.genre.isNotEmpty) ('Genre', t.genre),
       if (t.isrc.isNotEmpty) ('ISRC', t.isrc),
       if (t.durationSec > 0) ('Duration', t.durationLabel),
+      if (t.verified) ('Artist', '${t.artist} ✓ verified on Audius'),
+      if (t.license.isNotEmpty) ('Licence', t.license),
+      if (t.source == TrackSource.jamendo)
+        ('Attribution', '${t.title} by ${t.artist} via Jamendo (CC)'),
+      if (t.source == TrackSource.archive)
+        ('Attribution', 'Via Internet Archive — CC / public domain only'),
       (
         'Source',
         switch (t.source) {
