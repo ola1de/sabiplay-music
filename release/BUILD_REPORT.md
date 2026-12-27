@@ -247,3 +247,18 @@ mode without login.
 - Previews re-rendered locally; artwork renders black in the golden-test
   environment, so degraded previews were NOT committed — committed previews
   remain the previous artwork-correct renders. On-device verdict still needed.
+
+### v1.0.1 final artifacts (code commit cebbee5)
+- CI: Android run 52183224986 success; Windows run 52183224786 success.
+- APK re-signed locally with the same release keystore as v1.0.0
+  (signer CN=Omotoso Omotayo Olawande, SHA-1
+  08:83:34:64:A0:ED:32:44:FB:4F:81:4F:24:89:FE:C6:95:99:C7:B7),
+  package ng.olawande.sabiplay, versionName 1.0.1, versionCode 2 —
+  installs over v1.0.0 keeping data.
+  - SabiPlayMusic-v1.0.1.apk — 65,580,719 bytes — SHA-256
+    74798aa79fb89f39316024526e0008022860f27cecf57b7647fd8127e1473bbd
+  - SabiPlayMusic-Windows-Setup-v1.0.1.exe — 11,376,992 bytes — SHA-256
+    6b07bd9f98b26a79501d1161422ac63ed1fbca2cc28a19eda954c27c07ca1435
+  - SabiPlayMusic-Windows-v1.0.1.zip — 13,394,582 bytes — SHA-256
+    54007962ec43442c111b7f36b3823b453f9d7e5ce6f5e5c7633fffb762525f7f
+- Not on-device verified by Muse; Galaxy A56 re-test required.
