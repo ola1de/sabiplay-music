@@ -41,3 +41,11 @@ Built by Omotoso Omotayo Olawande — github.com/ola1de
 - `flutter test`: tag round-trips (MP3/FLAC, payload preserved), M4A
   unsupported-write, LRC parse/word-sync, stats aggregation — all passing
 - Preview renders: `release/previews/` (seeded sample library, labelled renders)
+
+## Artifacts (CI runs 52233250914 Android ✅ / 52233250996 Windows ✅, commit c4d9d6b)
+
+- `SabiPlayMusic-v2.0.0.apk` — 62,118,765 bytes — SHA-256 `f9aae85bf6b96b2c7d8c97c8d03ff39dacd2f6e6e363a488329fc2eac653df0e`
+  Re-signed locally with release keystore; signer CN=Omotoso Omotayo Olawande,
+  SHA-1 `08:83:34:64:A0:ED:32:44:FB:4F:81:4F:24:89:FE:C6:95:99:C7:B7` (same as v1.x).
+- `SabiPlayMusic-Windows-Setup-v2.0.0.exe` — 11,265,474 bytes — SHA-256 `c76443305ae8095510da435806f55690e79c45ee34b4ddb589123b5014544072`
+- `SabiPlayMusic-Windows-v2.0.0.zip` — 13,222,183 bytes — SHA-256 `af318e7fa877291e1ced884e6feee5f18ca457bf3cebebc5073c620b8cc7b402`
