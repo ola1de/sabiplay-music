@@ -1,27 +1,33 @@
 # SabiPlay Music
 
+**Premium local music player for Android and Windows.** Your files, beautifully played.
+
 Built by Omotoso Omotayo Olawande — github.com/ola1de
 
-Free, app-ad-free music for Android and Windows: full songs, synced lyrics,
-playlists, offline music, widgets and rich customization. Guest mode works
-fully without an account; optional Google sign-in adds your profile, YouTube
-library import and exact YouTube matching.
+Free forever • No ads • No account • Works 100% offline (lyrics/metadata lookup optional)
 
-Ad-free direct-audio sources play first by default (your downloads/local
-files, Audius, Jamendo and Internet Archive). Catalog songs without a direct
-source play in the official visible YouTube embedded player, labelled
-“YouTube • ads may show” before play. YouTube Premium accounts play that
-embed ad-free. SabiPlay itself never inserts ads, and it does not block ads,
-extract streams, use unofficial YouTube APIs, or bypass background/download
-restrictions.
+## What it does
+
+- **Local library** — scans your phone's music (MediaStore) or watched folders on Windows. Songs / Albums / Artists (albums first) / Genres / Folders / Playlists / Liked / History.
+- **Auto synced lyrics** — embedded lyrics, `.lrc` sidecar files, then LRCLIB with robust matching; cached offline, Spotify-style full-screen sync, tap-a-line to seek, per-song offset, manual search/paste/edit.
+- **Tag editor** — edit title, artist, album, album artist, genre, year, track/disc, composer, lyrics and artwork; fetch metadata + artwork suggestions online and confirm; batch edit; writes into MP3 (ID3) and FLAC files with backup + verification. M4A/OGG tags are read-only for now.
+- **Most Played & Wrapped** — play counts, minutes, streaks, top songs/artists/albums/genres for week/month/year/all-time, plus swipeable Wrapped story cards you can share as an image.
+- **Player** — artwork hero, queue with drag/swipe + undo, shuffle/repeat, speed, sleep timer with fade, background/lockscreen/notification controls, mini-player gestures, widgets.
+- **Playlists** — create, smart playlists (most played, recently added, never played, favourites), M3U import/export, full backup export/import.
+- **Customization** — dark/light/auto, accent colours, alternate app icons, text size.
+
+## Screenshots (renders)
+
+![Home](release/previews/01-home.png) ![Library](release/previews/02-library.png)
+![Artist](release/previews/03-artist.png) ![Most Played](release/previews/04-most-played.png)
+![Windows](release/previews/windows-01-home.png)
+
+Renders use a seeded sample library; your real artwork appears on device.
+
+## Build
+
+Flutter app. `flutter pub get && flutter run`. Android release builds run in GitHub Actions (`.github/workflows/`).
 
 ## License
 
-SabiPlay Music is free software licensed under the **GNU General Public
-License v3.0** — see [LICENSE](LICENSE). You may use, study, share and modify
-it under that license; distributed modified versions must remain GPL-3.0 and
-include corresponding source.
-
-UI/UX patterns were reimplemented in original Flutter code inspired by
-Metrolist, ArchiveTune, Namida, Spotube and Auxio. See [NOTICE](NOTICE) for
-attribution. No InnerTube, stream-extraction or ad-blocking code is used.
+GPL-3.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

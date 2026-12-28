@@ -1,7 +1,7 @@
 name: sabiplay_music
-description: "SabiPlay Music — free, ad-free (no ads inserted by the app) music player for Android and Windows. Full songs via official YouTube embedded player, Audius/Jamendo direct streams, Deezer metadata, LRCLIB synced lyrics, offline local files."
+description: "SabiPlay Music — premium local music player for Android and Windows. Your files, auto synced lyrics, tag editor, most-played Wrapped. Free, no ads, works offline."
 publish_to: 'none'
-version: 1.0.2+3
+version: 2.0.0+4
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -15,8 +15,6 @@ dependencies:
   path_provider: ^2.1.7
   just_audio: ^0.10.6
   audio_service: ^0.18.19
-  youtube_player_iframe: ^6.0.4
-  google_sign_in: ^7.2.0
   file_picker: ^13.6.3
   share_plus: ^13.3.1
   url_launcher: ^6.3.3
