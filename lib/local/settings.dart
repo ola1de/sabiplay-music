@@ -77,9 +77,31 @@ class SettingsScreen extends StatelessWidget {
           title: const Text('Fetch lyrics now'),
           subtitle: const Text('Embedded, .lrc files, then LRCLIB'),
           onTap: () {
-            store.lyricsMissing.clear();
+            store.clearLyricsMissing();
             store.fetchMissingLyrics();
             toast(context, 'Fetching lyrics in the background');
+          },
+        ),
+        SwitchListTile(
+          secondary: const Icon(Icons.wifi_rounded),
+          title: const Text('Fetch lyrics on Wi-Fi only'),
+          subtitle: const Text('Background fetching waits for Wi-Fi'),
+          value: store.lyricsWifiOnly,
+          onChanged: (v) {
+            store.lyricsWifiOnly = v;
+            store.saveSettings();
+            if (!v && store.autoLyrics) store.fetchMissingLyrics();
+          },
+        ),
+        SwitchListTile(
+          secondary: const Icon(Icons.view_sidebar_rounded),
+          title: const Text('Lyrics side panel on desktop'),
+          subtitle:
+              const Text('Synced lyrics show automatically beside the app'),
+          value: store.desktopLyricsPanel,
+          onChanged: (v) {
+            store.desktopLyricsPanel = v;
+            store.saveSettings();
           },
         ),
         const SectionTitle('Tags'),
@@ -205,7 +227,7 @@ class SettingsScreen extends StatelessWidget {
         const SectionTitle('About'),
         const ListTile(
           leading: Icon(Icons.music_note_rounded),
-          title: Text('SabiPlay Music v2.0.0'),
+          title: Text('SabiPlay Music v2.0.1'),
           subtitle: Text(
               'Premium local player. No ads, no account, works offline. GPL-3.0.'),
         ),

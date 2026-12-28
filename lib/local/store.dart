@@ -30,13 +30,21 @@ class AppStore extends ChangeNotifier {
   double fontScale = 1.0;
   bool autoLyrics = true;
   bool lyricsWifiOnly = false;
+  bool desktopLyricsPanel = true; // auto-show lyrics beside desktop layout
+  double lyricsPanelWidth = 380;
   bool backupTags = true;
   double speed = 1.0;
   bool crossfade = false;
 
   final Map<String, LyricsResult> _lyricsCache = {};
   final Map<String, double> lyricsOffset = {};
-  final Set<String> lyricsMissing = {};
+
+  /// trackId -> "epochMs|identity" of last genuine not-found. Entries
+  /// expire after 7 days (and instantly when title/artist change), so a
+  /// failed first attempt never blocks lyrics forever.
+  final Map<String, String> lyricsMissing = {};
+  final Map<String, Future<LyricsResult?>> _lyricsInFlight = {};
+  static const lyricsMissingTtl = Duration(days: 7);
 
   Track? byId(String id) {
     for (final t in tracks) {
@@ -55,6 +63,8 @@ class AppStore extends ChangeNotifier {
     fontScale = p.getDouble('v2.fontScale') ?? 1.0;
     autoLyrics = p.getBool('v2.autoLyrics') ?? true;
     lyricsWifiOnly = p.getBool('v2.lyricsWifiOnly') ?? false;
+    desktopLyricsPanel = p.getBool('v2.desktopLyricsPanel') ?? true;
+    lyricsPanelWidth = p.getDouble('v2.lyricsPanelWidth') ?? 380;
     backupTags = p.getBool('v2.backupTags') ?? true;
     speed = p.getDouble('v2.speed') ?? 1.0;
     crossfade = p.getBool('v2.crossfade') ?? false;
@@ -71,7 +81,13 @@ class AppStore extends ChangeNotifier {
       final off = jsonDecode(p.getString('v2.lyricsOffset') ?? '{}')
           as Map<String, dynamic>;
       off.forEach((k, v) => lyricsOffset[k] = (v as num).toDouble());
-      lyricsMissing.addAll(p.getStringList('v2.lyricsMissing') ?? []);
+      final missing = jsonDecode(p.getString('v2.lyricsMissingAt') ?? '{}')
+          as Map<String, dynamic>;
+      missing.forEach((k, v) => lyricsMissing[k] = '$v');
+      // Legacy permanent not-found list: treat as expired, retry all.
+      if (p.getStringList('v2.lyricsMissing') != null) {
+        p.remove('v2.lyricsMissing');
+      }
     } catch (_) {}
     await _loadLyricsCache();
     notifyListeners();
@@ -111,6 +127,8 @@ class AppStore extends ChangeNotifier {
     p.setDouble('v2.fontScale', fontScale);
     p.setBool('v2.autoLyrics', autoLyrics);
     p.setBool('v2.lyricsWifiOnly', lyricsWifiOnly);
+    p.setBool('v2.desktopLyricsPanel', desktopLyricsPanel);
+    p.setDouble('v2.lyricsPanelWidth', lyricsPanelWidth);
     p.setBool('v2.backupTags', backupTags);
     p.setDouble('v2.speed', speed);
     p.setBool('v2.crossfade', crossfade);
@@ -128,7 +146,7 @@ class AppStore extends ChangeNotifier {
     p.setString(
         'v2.events', jsonEncode(events.map((e) => e.toJson()).toList()));
     p.setString('v2.lyricsOffset', jsonEncode(lyricsOffset));
-    p.setStringList('v2.lyricsMissing', lyricsMissing.toList());
+    p.setString('v2.lyricsMissingAt', jsonEncode(lyricsMissing));
     notifyListeners();
   }
 
@@ -353,8 +371,62 @@ class AppStore extends ChangeNotifier {
   // ---------- Lyrics ----------
   LyricsResult? cachedLyrics(Track t) => _lyricsCache[t.id];
 
-  Future<LyricsResult?> lyricsFor(Track t, {bool force = false}) async {
-    if (!force && _lyricsCache.containsKey(t.id)) return _lyricsCache[t.id];
+  String _identityKey(Track t) =>
+      '${cleanName(t.title)}|${cleanName(t.artist)}|${t.durationMs ~/ 1000}';
+
+  /// True only for a recent not-found with unchanged metadata.
+  bool lyricsMissingFresh(Track t) {
+    final raw = lyricsMissing[t.id];
+    if (raw == null) return false;
+    final parts = raw.split('|');
+    final ts = int.tryParse(parts.first) ?? 0;
+    final identity = parts.length > 1 ? parts.sublist(1).join('|') : '';
+    if (identity != _identityKey(t)) return false;
+    return DateTime.now().millisecondsSinceEpoch - ts <
+        lyricsMissingTtl.inMilliseconds;
+  }
+
+  void clearLyricsMissing([Track? t]) {
+    if (t == null) {
+      lyricsMissing.clear();
+    } else {
+      lyricsMissing.remove(t.id);
+    }
+    saveUserData();
+  }
+
+  /// Tags were edited: forget not-found (and stale cache if identity moved).
+  void onTagsEdited(Track t) {
+    lyricsMissing.remove(t.id);
+    saveUserData();
+    notifyListeners();
+  }
+
+  Future<bool> _lyricsNetworkAllowed() async {
+    if (!lyricsWifiOnly || !Platform.isAndroid) return true;
+    try {
+      return await _mediaChannel.invokeMethod<bool>('isWifiConnected') ??
+          true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// Fetch lyrics: embedded → .lrc sidecar → LRCLIB cascade.
+  /// [force] bypasses cache + fresh not-found (manual retry).
+  Future<LyricsResult?> lyricsFor(Track t, {bool force = false}) {
+    if (!force && _lyricsCache.containsKey(t.id)) {
+      return Future.value(_lyricsCache[t.id]);
+    }
+    final existing = _lyricsInFlight[t.id];
+    if (existing != null && !force) return existing;
+    final future = _lyricsFor(t, force: force);
+    _lyricsInFlight[t.id] = future;
+    future.whenComplete(() => _lyricsInFlight.remove(t.id));
+    return future;
+  }
+
+  Future<LyricsResult?> _lyricsFor(Track t, {bool force = false}) async {
     // 1. embedded
     try {
       final bytes = await readTrackBytes(t, headOnly: true);
@@ -363,6 +435,7 @@ class AppStore extends ChangeNotifier {
         if (tags.lyrics.trim().isNotEmpty) {
           final res = fromText(tags.lyrics, 'embedded');
           _lyricsCache[t.id] = res;
+          lyricsMissing.remove(t.id);
           _saveLyricsCache();
           return res;
         }
@@ -376,24 +449,34 @@ class AppStore extends ChangeNotifier {
           final f = File('$base$ext');
           if (await f.exists()) {
             final res = fromText(await f.readAsString(), 'sidecar');
-            _lyricsCache[t.id] = res;
-            _saveLyricsCache();
-            return res;
+            if (!res.isEmpty) {
+              _lyricsCache[t.id] = res;
+              lyricsMissing.remove(t.id);
+              _saveLyricsCache();
+              return res;
+            }
           }
         }
       } catch (_) {}
     }
-    // 3. LRCLIB
-    final res = await fetchLrclib(t);
+    // 3. LRCLIB (skip only a fresh not-found; force always retries)
+    if (!force && lyricsMissingFresh(t)) return null;
+    if (!await _lyricsNetworkAllowed()) return null;
+    final outcome = await fetchLrclibOutcome(t);
+    final res = outcome.result;
     if (res != null && !res.isEmpty) {
       _lyricsCache[t.id] = res;
       lyricsMissing.remove(t.id);
       _saveLyricsCache();
       saveUserData();
+      notifyListeners();
       return res;
     }
-    lyricsMissing.add(t.id);
-    saveUserData();
+    if (!outcome.networkError) {
+      lyricsMissing[t.id] =
+          '${DateTime.now().millisecondsSinceEpoch}|${_identityKey(t)}';
+      saveUserData();
+    }
     return null;
   }
 
@@ -405,14 +488,30 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Priority fetch for the playing song + prefetch of the next in queue.
+  void ensureLyricsForPlayback(Track? current, Track? next) {
+    if (!autoLyrics) return;
+    if (current != null && !_lyricsCache.containsKey(current.id)) {
+      lyricsFor(current);
+    }
+    if (next != null &&
+        next.id != current?.id &&
+        !_lyricsCache.containsKey(next.id)) {
+      Future<void>.delayed(const Duration(seconds: 2), () {
+        if (autoLyrics) lyricsFor(next);
+      });
+    }
+  }
+
   bool _fetchingLyrics = false;
   int lyricsProgress = 0, lyricsTotal = 0;
   Future<void> fetchMissingLyrics() async {
     if (_fetchingLyrics || tracks.isEmpty) return;
+    if (!await _lyricsNetworkAllowed()) return;
     _fetchingLyrics = true;
     final queue = tracks
         .where((t) =>
-            !_lyricsCache.containsKey(t.id) && !lyricsMissing.contains(t.id))
+            !_lyricsCache.containsKey(t.id) && !lyricsMissingFresh(t))
         .toList();
     lyricsTotal = queue.length;
     lyricsProgress = 0;

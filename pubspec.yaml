@@ -1,7 +1,7 @@
 name: sabiplay_music
 description: "SabiPlay Music — premium local music player for Android and Windows. Your files, auto synced lyrics, tag editor, most-played Wrapped. Free, no ads, works offline."
 publish_to: 'none'
-version: 2.0.0+4
+version: 2.0.1+5
 
 environment:
   sdk: '>=3.4.0 <4.0.0'

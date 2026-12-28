@@ -13,6 +13,8 @@ ThemeData sabiTheme(Brightness b, Color accent, double fontScale) {
           : const Color(0xFFF7F5F2));
   final base = ThemeData(
     useMaterial3: true,
+    fontFamily: 'Roboto',
+    fontFamilyFallback: const ['Segoe UI', 'Helvetica Neue', 'sans-serif'],
     colorScheme: scheme,
     scaffoldBackgroundColor: scheme.surface,
     splashFactory: InkSparkle.splashFactory,

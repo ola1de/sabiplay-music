@@ -12,14 +12,19 @@ class TagEditorScreen extends StatefulWidget {
   final Track track;
   final AppStore store;
   final List<Track>? batch; // batch edit album/artist etc.
-  const TagEditorScreen(this.track, this.store, {super.key, this.batch});
+  final String? prefillTitle;
+  final String? prefillArtist;
+  const TagEditorScreen(this.track, this.store,
+      {super.key, this.batch, this.prefillTitle, this.prefillArtist});
   @override
   State<TagEditorScreen> createState() => _TagEditorScreenState();
 }
 
 class _TagEditorScreenState extends State<TagEditorScreen> {
-  late final _title = TextEditingController(text: widget.track.title);
-  late final _artist = TextEditingController(text: widget.track.artist);
+  late final _title = TextEditingController(
+      text: widget.prefillTitle ?? widget.track.title);
+  late final _artist = TextEditingController(
+      text: widget.prefillArtist ?? widget.track.artist);
   late final _album = TextEditingController(text: widget.track.album);
   late final _albumArtist =
       TextEditingController(text: widget.track.albumArtist);
@@ -203,6 +208,7 @@ class _TagEditorScreenState extends State<TagEditorScreen> {
         t.year = data.year;
         t.trackNo = data.trackNo;
         t.discNo = data.discNo;
+        widget.store.onTagsEdited(t);
         ok++;
       } catch (e) {
         errors.add('${t.title}: $e');

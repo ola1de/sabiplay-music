@@ -15,7 +15,9 @@ class MiniPlayer extends StatelessWidget {
   final AppStore store;
   final PlayerController player;
   final VoidCallback onExpand;
-  const MiniPlayer(this.store, this.player, this.onExpand, {super.key});
+  final VoidCallback? onToggleLyrics;
+  const MiniPlayer(this.store, this.player, this.onExpand,
+      {super.key, this.onToggleLyrics});
   @override
   Widget build(BuildContext context) {
     final t = player.current;
@@ -45,6 +47,11 @@ class MiniPlayer extends StatelessWidget {
                 style: const TextStyle(fontWeight: FontWeight.w700)),
             subtitle: Text(t.artist, maxLines: 1, overflow: TextOverflow.ellipsis),
             trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              if (onToggleLyrics != null)
+                IconButton(
+                    icon: const Icon(Icons.lyrics_rounded),
+                    tooltip: 'Lyrics panel',
+                    onPressed: onToggleLyrics),
               IconButton(
                   icon: Icon(player.playing
                       ? Icons.pause_rounded
@@ -57,9 +64,9 @@ class MiniPlayer extends StatelessWidget {
             ]),
           ),
           StreamBuilder<Duration>(
-            stream: player.player.positionStream,
+            stream: player.positionStream,
             builder: (context, snap) {
-              final total = player.player.duration ?? t.duration;
+              final total = player.duration ?? t.duration;
               final pos = snap.data ?? Duration.zero;
               final v = total.inMilliseconds == 0
                   ? 0.0
@@ -86,7 +93,23 @@ class PlayerScreen extends StatefulWidget {
 }
 
 class _PlayerScreenState extends State<PlayerScreen> {
-  bool _showLyrics = false;
+
+  void _openLyrics(BuildContext context, Track t) {
+    HapticFeedback.selectionClick();
+    final wide = MediaQuery.sizeOf(context).width >= 900;
+    if (wide) {
+      // Desktop: toggle the side panel instead of a full-screen route.
+      widget.store.desktopLyricsPanel = !widget.store.desktopLyricsPanel;
+      widget.store.saveSettings();
+      setState(() {});
+      return;
+    }
+    Navigator.push(
+        context,
+        MaterialPageRoute(
+            fullscreenDialog: true,
+            builder: (_) => LyricsScreen(t, widget.store, widget.player)));
+  }
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -108,11 +131,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 style: const TextStyle(fontSize: 14)),
             actions: [
               IconButton(
-                  icon: Icon(_showLyrics
-                      ? Icons.album_rounded
-                      : Icons.lyrics_rounded),
-                  tooltip: _showLyrics ? 'Artwork' : 'Lyrics',
-                  onPressed: () => setState(() => _showLyrics = !_showLyrics)),
+                  icon: const Icon(Icons.lyrics_rounded),
+                  tooltip: 'Lyrics',
+                  onPressed: () => _openLyrics(context, t)),
               IconButton(
                   icon: const Icon(Icons.queue_music_rounded),
                   tooltip: 'Queue',
@@ -133,14 +154,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
             ],
           ),
           body: SafeArea(
-            child: Padding(
+            child: Row(children: [
+              Expanded(
+                child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24),
               child: Column(children: [
                 const SizedBox(height: 8),
                 Expanded(
-                  child: _showLyrics
-                      ? LyricsView(t, widget.store, widget.player)
-                      : GestureDetector(
+                  child: GestureDetector(
+                          onTap: () => _openLyrics(context, t),
                           onHorizontalDragEnd: (d) {
                             if ((d.primaryVelocity ?? 0) < -250) {
                               widget.player.next();
@@ -157,7 +179,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
                             child: Hero(
                               tag: 'art-${t.id}',
                               child: Artwork(t, widget.store,
-                                  size: MediaQuery.sizeOf(context).width - 72,
+                                  size: MediaQuery.sizeOf(context).width >= 900
+                                      ? 440
+                                      : MediaQuery.sizeOf(context).width - 72,
                                   radius: 28),
                             ),
                           ),
@@ -258,7 +282,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   ),
                 const SizedBox(height: 20),
               ]),
-            ),
+                ),
+              ),
+              if (MediaQuery.sizeOf(context).width >= 900 &&
+                  widget.store.desktopLyricsPanel)
+                DesktopLyricsPanel(widget.store, widget.player,
+                    onCollapse: () {
+                  widget.store.desktopLyricsPanel = false;
+                  widget.store.saveSettings();
+                  setState(() {});
+                }),
+            ]),
           ),
         );
       },
@@ -453,9 +487,9 @@ class _SeekBarState extends State<_SeekBar> {
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<Duration>(
-      stream: widget.player.player.positionStream,
+      stream: widget.player.positionStream,
       builder: (context, snap) {
-        final total = widget.player.player.duration ?? widget.track.duration;
+        final total = widget.player.duration ?? widget.track.duration;
         final pos = snap.data ?? Duration.zero;
         final value = _drag ??
             (total.inMilliseconds == 0
@@ -502,13 +536,14 @@ class _LyricsViewState extends State<LyricsView> {
   bool _loading = true;
   final _scroll = ScrollController();
   int _active = -1;
+  Duration _pos = Duration.zero;
   StreamSubscription<Duration>? _sub;
 
   @override
   void initState() {
     super.initState();
     _load();
-    _sub = widget.player.player.positionStream.listen(_onPos);
+    _sub = widget.player.positionStream.listen(_onPos);
   }
 
   @override
@@ -527,19 +562,38 @@ class _LyricsViewState extends State<LyricsView> {
     super.dispose();
   }
 
-  Future<void> _load() async {
-    setState(() => _loading = true);
-    final res = widget.store.cachedLyrics(widget.track) ??
-        await widget.store.lyricsFor(widget.track);
+  Future<void> _load({bool force = false}) async {
+    if (mounted) setState(() => _loading = true);
+    final res = force
+        ? await widget.store.lyricsFor(widget.track, force: true)
+        : widget.store.cachedLyrics(widget.track) ??
+            await widget.store.lyricsFor(widget.track);
     if (mounted) {
       setState(() {
         _lyrics = res;
         _loading = false;
+        _active = -1;
       });
+      _onPos(widget.player.position);
+    }
+  }
+
+  Future<void> _fixTagsAndRetry() async {
+    final guess = bestGuessIdentity(widget.track);
+    final saved = await Navigator.push<bool>(
+        context,
+        MaterialPageRoute(
+            builder: (_) => TagEditorScreen(widget.track, widget.store,
+                prefillTitle: guess.title,
+                prefillArtist: guess.artist.isEmpty ? null : guess.artist)));
+    if (saved == true && mounted) {
+      widget.store.clearLyricsMissing(widget.track);
+      await _load(force: true);
     }
   }
 
   void _onPos(Duration pos) {
+    _pos = pos;
     final lines = _lyrics?.lines ?? [];
     if (lines.isEmpty) return;
     final offset = widget.store.lyricsOffset[widget.track.id] ?? 0;
@@ -548,10 +602,13 @@ class _LyricsViewState extends State<LyricsView> {
     for (var i = 0; i < lines.length; i++) {
       if (lines[i].time <= effective) idx = i;
     }
-    if (idx != _active && mounted) {
+    if (mounted) {
+      final changed = idx != _active;
       setState(() => _active = idx);
-      if (idx >= 0 && _scroll.hasClients) {
-        final target = (idx * 64.0 - 140).clamp(0.0, _scroll.position.maxScrollExtent);
+      if (changed && idx >= 0 && _scroll.hasClients) {
+        final viewport = _scroll.position.viewportDimension;
+        final target = (idx * 64.0 - viewport / 2 + 72)
+            .clamp(0.0, _scroll.position.maxScrollExtent);
         _scroll.animateTo(target,
             duration: const Duration(milliseconds: 450),
             curve: Curves.easeOutCubic);
@@ -566,17 +623,53 @@ class _LyricsViewState extends State<LyricsView> {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
         CircularProgressIndicator(),
         SizedBox(height: 12),
-        Text('Finding synced lyrics…'),
+        Text('Finding lyrics…'),
       ]));
     }
     final res = _lyrics;
     if (res == null || res.isEmpty) {
-      return EmptyState(
-        Icons.lyrics_rounded,
-        'No lyrics found',
-        'We checked the file, sidecar and LRCLIB. Search manually or paste lyrics.',
-        actionLabel: 'Search lyrics',
-        onAction: _manualSearch,
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.lyrics_rounded,
+                size: 52, color: Theme.of(context).colorScheme.primary),
+            const SizedBox(height: 14),
+            const Text('No lyrics found yet',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 8),
+            Text(
+                'Checked the file, .lrc sidecar and LRCLIB for '
+                '"${bestGuessIdentity(widget.track).title}"'
+                '${bestGuessIdentity(widget.track).artist.isEmpty ? '' : ' by ${bestGuessIdentity(widget.track).artist}'}.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant)),
+            const SizedBox(height: 20),
+            Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                alignment: WrapAlignment.center,
+                children: [
+                  FilledButton.icon(
+                      onPressed: () => _load(force: true),
+                      icon: const Icon(Icons.refresh_rounded),
+                      label: const Text('Retry')),
+                  OutlinedButton.icon(
+                      onPressed: _manualSearch,
+                      icon: const Icon(Icons.search_rounded),
+                      label: const Text('Search manually')),
+                  OutlinedButton.icon(
+                      onPressed: _editLyrics,
+                      icon: const Icon(Icons.content_paste_rounded),
+                      label: const Text('Paste lyrics')),
+                  OutlinedButton.icon(
+                      onPressed: _fixTagsAndRetry,
+                      icon: const Icon(Icons.auto_fix_high_rounded),
+                      label: const Text('Fix tags & retry')),
+                ]),
+          ]),
+        ),
       );
     }
     if (res.instrumental) {
@@ -630,7 +723,8 @@ class _LyricsViewState extends State<LyricsView> {
                         alignment: Alignment.centerLeft,
                         child: AnimatedDefaultTextStyle(
                           duration: const Duration(milliseconds: 250),
-                          style: TextStyle(
+                          style: DefaultTextStyle.of(context).style.merge(
+                              TextStyle(
                             fontSize: active ? 26 : 21,
                             fontWeight:
                                 active ? FontWeight.w900 : FontWeight.w700,
@@ -638,8 +732,10 @@ class _LyricsViewState extends State<LyricsView> {
                                 ? Colors.white
                                 : Colors.white.withValues(alpha: .45),
                             height: 1.25,
-                          ),
-                          child: Text(line.text.isEmpty ? '♪' : line.text),
+                          )),
+                          child: active && line.words.isNotEmpty
+                              ? _wordSyncText(line)
+                              : Text(line.text.isEmpty ? '♪' : line.text),
                         ),
                       ),
                     );
@@ -660,6 +756,22 @@ class _LyricsViewState extends State<LyricsView> {
         ),
       ]),
     ]);
+  }
+
+  Widget _wordSyncText(LyricLine line) {
+    final offset = widget.store.lyricsOffset[widget.track.id] ?? 0;
+    final effective =
+        _pos + Duration(milliseconds: (offset * 1000).round());
+    return Text.rich(TextSpan(children: [
+      for (var i = 0; i < line.words.length; i++)
+        TextSpan(
+          text: i == 0 ? line.words[i].word : ' ${line.words[i].word}',
+          style: TextStyle(
+              color: line.words[i].time <= effective
+                  ? Colors.white
+                  : Colors.white.withValues(alpha: .38)),
+        ),
+    ]));
   }
 
   void _offsetSheet() {
@@ -772,5 +884,137 @@ class _LyricsViewState extends State<LyricsView> {
       widget.store.setLyrics(widget.track, res);
       setState(() => _lyrics = res);
     }
+  }
+}
+
+
+/// Full-screen synced lyrics (phone: tap the cover). Playback continues;
+/// close returns to the player.
+class LyricsScreen extends StatelessWidget {
+  final Track track;
+  final AppStore store;
+  final PlayerController player;
+  const LyricsScreen(this.track, this.store, this.player, {super.key});
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: player,
+      builder: (context, _) {
+        final t = player.current ?? track;
+        return Scaffold(
+          appBar: AppBar(
+            leading: IconButton(
+                icon: const Icon(Icons.keyboard_arrow_down_rounded),
+                tooltip: 'Back to player',
+                onPressed: () => Navigator.pop(context)),
+            title: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(t.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 16, fontWeight: FontWeight.w700)),
+                  Text(t.artist,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontSize: 12,
+                          color:
+                              Theme.of(context).colorScheme.onSurfaceVariant)),
+                ]),
+          ),
+          body: SafeArea(
+            child: Column(children: [
+              Expanded(
+                  child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      child: LyricsView(t, store, player))),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 4, 24, 14),
+                child: Column(children: [
+                  _SeekBar(player, t),
+                  Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        IconButton(
+                            icon: const Icon(Icons.skip_previous_rounded),
+                            iconSize: 36,
+                            onPressed: player.previous),
+                        FilledButton(
+                          style: FilledButton.styleFrom(
+                              shape: const CircleBorder(),
+                              padding: const EdgeInsets.all(16)),
+                          onPressed: player.toggle,
+                          child: Icon(
+                              player.playing
+                                  ? Icons.pause_rounded
+                                  : Icons.play_arrow_rounded,
+                              size: 30),
+                        ),
+                        IconButton(
+                            icon: const Icon(Icons.skip_next_rounded),
+                            iconSize: 36,
+                            onPressed: player.next),
+                      ]),
+                ]),
+              ),
+            ]),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Desktop side panel: synced lyrics automatically beside the main layout
+/// while a song plays. Collapsible (remembered), drag edge to resize.
+class DesktopLyricsPanel extends StatelessWidget {
+  final AppStore store;
+  final PlayerController player;
+  final VoidCallback onCollapse;
+  const DesktopLyricsPanel(this.store, this.player,
+      {super.key, required this.onCollapse});
+  @override
+  Widget build(BuildContext context) {
+    final t = player.current;
+    if (t == null) return const SizedBox.shrink();
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      MouseRegion(
+        cursor: SystemMouseCursors.resizeColumn,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onHorizontalDragUpdate: (d) {
+            store.lyricsPanelWidth =
+                (store.lyricsPanelWidth - d.delta.dx).clamp(300.0, 640.0);
+            store.saveSettings();
+          },
+          child: const SizedBox(
+              width: 10, child: VerticalDivider(width: 10, thickness: 1)),
+        ),
+      ),
+      SizedBox(
+        width: store.lyricsPanelWidth,
+        child: Column(children: [
+          ListTile(
+            leading: Artwork(t, store, size: 40, radius: 9),
+            title: Text(t.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w800)),
+            subtitle: Text('${t.artist} • Lyrics',
+                maxLines: 1, overflow: TextOverflow.ellipsis),
+            trailing: IconButton(
+                icon: const Icon(Icons.keyboard_double_arrow_right_rounded),
+                tooltip: 'Hide lyrics panel',
+                onPressed: onCollapse),
+          ),
+          Expanded(
+              child: Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 0, 14, 14),
+                  child: LyricsView(t, store, player))),
+        ]),
+      ),
+    ]);
   }
 }

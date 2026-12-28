@@ -54,8 +54,18 @@ class SabiAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
 class PlayerController extends ChangeNotifier {
   final AppStore store;
-  late final SabiAudioHandler handler;
+  SabiAudioHandler? _handler;
+  SabiAudioHandler get handler => _handler!;
   AudioPlayer get player => handler.player;
+  bool get handlerReady => _handler != null;
+
+  /// Safe before init / in widget tests.
+  Stream<Duration> get positionStream =>
+      handlerReady ? player.positionStream : Stream.value(Duration.zero);
+  Duration get position => handlerReady ? player.position : Duration.zero;
+  Duration? get duration => handlerReady ? player.duration : null;
+  Track? get nextTrack =>
+      index + 1 >= 0 && index + 1 < queue.length ? queue[index + 1] : null;
   List<Track> queue = [];
   int index = -1;
   bool shuffle = false;
@@ -75,10 +85,10 @@ class PlayerController extends ChangeNotifier {
 
   Track? get current =>
       index >= 0 && index < queue.length ? queue[index] : null;
-  bool get playing => player.playing;
+  bool get playing => handlerReady && player.playing;
 
   Future<void> init() async {
-    handler = await AudioService.init(
+    _handler = await AudioService.init(
       builder: () => SabiAudioHandler(),
       config: const AudioServiceConfig(
         androidNotificationChannelId: 'ng.olawande.sabiplay.playback',
@@ -92,6 +102,7 @@ class PlayerController extends ChangeNotifier {
         _finishStats(completed: false);
         index = i;
         _beginStats();
+        store.ensureLyricsForPlayback(current, nextTrack);
         notifyListeners();
       }
     });
@@ -143,6 +154,7 @@ class PlayerController extends ChangeNotifier {
       _syncMediaItem();
       await player.play();
       _beginStats();
+      store.ensureLyricsForPlayback(current, nextTrack);
       if (current != null) store.recordHistory(current!.id);
     } catch (e) {
       error = 'Could not play this file. It may be corrupt or unsupported.';
@@ -197,7 +209,7 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> next() => player.seekToNext();
   Future<void> previous() async {
-    if (player.position.inSeconds > 4) {
+    if (position.inSeconds > 4) {
       await player.seek(Duration.zero);
     } else {
       await player.seekToPrevious();

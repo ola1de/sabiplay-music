@@ -145,8 +145,17 @@ class _ShellState extends State<Shell> {
               ),
               const VerticalDivider(width: 1),
               Expanded(child: body),
+              if (store.desktopLyricsPanel && player.current != null)
+                DesktopLyricsPanel(store, player, onCollapse: () {
+                  store.desktopLyricsPanel = false;
+                  store.saveSettings();
+                }),
             ]),
-            bottomNavigationBar: MiniPlayer(store, player, _openPlayer),
+            bottomNavigationBar: MiniPlayer(store, player, _openPlayer,
+                onToggleLyrics: () {
+              store.desktopLyricsPanel = !store.desktopLyricsPanel;
+              store.saveSettings();
+            }),
           );
         }
         return Scaffold(

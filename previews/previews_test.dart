@@ -6,7 +6,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sabiplay_music/local/lyrics.dart';
 import 'package:sabiplay_music/local/models.dart';
+import 'package:sabiplay_music/local/player_screen.dart';
 import 'package:sabiplay_music/local/player.dart';
 import 'package:sabiplay_music/local/screens.dart';
 import 'package:sabiplay_music/local/store.dart';
@@ -114,6 +116,46 @@ void main() {
   });
   testWidgets('windows library', (tester) async {
     await shoot(tester, LibraryScreen(store, player), 'windows-02-library',
+        size: const Size(1280, 800));
+  });
+  testWidgets('phone tap-cover lyrics', (tester) async {
+    final track = store.tracks.first;
+    store.setLyrics(
+        track,
+        LyricsResult(
+            parseLrc('[00:01.00]Synced lyric line one\n'
+                '[00:05.00]The current line shines bright\n'
+                '[00:09.00]Tap any line to seek there\n'
+                '[00:13.00]Lyrics found automatically\n'
+                '[00:17.00]From your song tags and filename'),
+            'x',
+            'lrclib'));
+    player.queue = [track];
+    player.index = 0;
+    await shoot(tester, LyricsScreen(track, store, player), '05-lyrics');
+  });
+  testWidgets('windows lyrics side panel', (tester) async {
+    final track = store.tracks.first;
+    store.setLyrics(
+        track,
+        LyricsResult(
+            parseLrc('[00:01.00]Synced lyric line one\n'
+                '[00:05.00]The current line shines bright\n'
+                '[00:09.00]Tap any line to seek there\n'
+                '[00:13.00]Lyrics show by the side\n'
+                '[00:17.00]Automatically on desktop'),
+            'x',
+            'lrclib'));
+    player.queue = [track];
+    player.index = 0;
+    await shoot(
+        tester,
+        Scaffold(
+            body: Row(children: [
+          Expanded(child: LibraryScreen(store, player)),
+          DesktopLyricsPanel(store, player, onCollapse: () {}),
+        ])),
+        'windows-03-lyrics-panel',
         size: const Size(1280, 800));
   });
 }

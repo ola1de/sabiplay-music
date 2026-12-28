@@ -8,6 +8,8 @@ import android.content.ContentUris
 import android.content.Intent
 import android.content.IntentSender
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -180,6 +182,13 @@ class MainActivity : AudioServiceActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ng.olawande.sabiplay/media")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "isWifiConnected" -> {
+                        val cm = getSystemService(ConnectivityManager::class.java)
+                        val caps = cm?.getNetworkCapabilities(cm.activeNetwork)
+                        result.success(
+                            caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true ||
+                            caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true)
+                    }
                     "requestAudioPermission" -> {
                         val perm = audioPermission()
                         if (ContextCompat.checkSelfPermission(this, perm)
