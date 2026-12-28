@@ -100,7 +100,7 @@ LyricsResult fromText(String text, String source) {
 }
 
 
-const _ua = 'SabiPlay Music v2.0.1 (https://github.com/ola1de/sabiplay-music)';
+const _ua = 'SabiPlay Music v3.0.0 (https://github.com/ola1de/sabiplay-music)';
 
 /// A cleaned (title, artist) guess for a track. Artist may be '' when the
 /// file genuinely carries no usable artist (title-only matching then).

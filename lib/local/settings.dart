@@ -3,13 +3,16 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../online/online.dart';
 import 'store.dart';
+import 'track_widgets.dart';
 import 'ui.dart';
 
 class SettingsScreen extends StatelessWidget {
   final AppStore store;
   final VoidCallback onAddFolder;
-  const SettingsScreen(this.store, this.onAddFolder, {super.key});
+  final GoogleAuth? auth;
+  const SettingsScreen(this.store, this.onAddFolder, {super.key, this.auth});
 
   static const accents = [
     (0xFFFF5A3C, 'Coral'),
@@ -26,6 +29,65 @@ class SettingsScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
       body: ListView(children: [
+        const SectionTitle('Account'),
+        if (auth != null)
+          ListenableBuilder(
+            listenable: auth!,
+            builder: (context, _) => ListTile(
+              leading: store.googlePhotoUrl != null
+                  ? CircleAvatar(
+                      backgroundImage: NetworkImage(store.googlePhotoUrl!))
+                  : const CircleAvatar(
+                      child: Icon(Icons.person_rounded)),
+              title: Text(store.googleName ?? 'Guest mode'),
+              subtitle: Text(store.googleEmail ??
+                  'Browse, search, lyrics and local library work without an account. Sign in to play full songs online.'),
+              trailing: FilledButton(
+                onPressed: () async {
+                  if (auth!.signedIn || store.googleEmail != null) {
+                    await auth!.signOut();
+                    store.googleName = null;
+                    store.googleEmail = null;
+                    store.googlePhotoUrl = null;
+                    store.saveSettings();
+                  } else {
+                    final err = await auth!.signIn();
+                    if (err != null) {
+                      if (context.mounted) toast(context, err);
+                    } else {
+                      store.googleName = auth!.name;
+                      store.googleEmail = auth!.email;
+                      store.googlePhotoUrl = auth!.photoUrl;
+                      store.saveSettings();
+                      if (context.mounted) {
+                        toast(context, 'Signed in as ${auth!.email}');
+                      }
+                    }
+                  }
+                },
+                child: Text(store.googleEmail != null
+                    ? 'Sign out'
+                    : 'Sign in with Google'),
+              ),
+            ),
+          ),
+        ListTile(
+          leading: const Icon(Icons.key_rounded),
+          title: const Text('YouTube API key (optional)'),
+          subtitle: Text(store.youtubeApiKey.isEmpty
+              ? 'Only needed on Windows or without Google sign-in'
+              : 'Saved • ending ${store.youtubeApiKey.length > 4 ? store.youtubeApiKey.substring(store.youtubeApiKey.length - 4) : ''}'),
+          onTap: () async {
+            final key = await promptText(
+                context, 'YouTube API key', 'Paste your Data API v3 key',
+                initial: store.youtubeApiKey);
+            if (key != null) {
+              store.youtubeApiKey = key.trim();
+              store.saveSettings();
+              if (context.mounted) toast(context, 'API key saved');
+            }
+          },
+        ),
         const SectionTitle('Library'),
         ListTile(
           leading: const Icon(Icons.refresh_rounded),
@@ -227,9 +289,9 @@ class SettingsScreen extends StatelessWidget {
         const SectionTitle('About'),
         const ListTile(
           leading: Icon(Icons.music_note_rounded),
-          title: Text('SabiPlay Music v2.0.1'),
+          title: Text('SabiPlay Music v3.0.0'),
           subtitle: Text(
-              'Premium local player. No ads, no account, works offline. GPL-3.0.'),
+              'Online + local player. No ads inserted by the app. GPL-3.0.'),
         ),
         const CreditStrip(),
         const SizedBox(height: 90),

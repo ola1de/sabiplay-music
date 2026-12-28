@@ -74,6 +74,7 @@ class PlayerController extends ChangeNotifier {
   DateTime? sleepEnds;
   bool sleepEndOfTrack = false;
   String? error;
+  VoidCallback? onPlayStarted;
 
   // stats tracking
   DateTime? _startedAt;
@@ -152,6 +153,7 @@ class PlayerController extends ChangeNotifier {
               duration: t.durationMs > 0 ? t.duration : null))
           .toList());
       _syncMediaItem();
+      onPlayStarted?.call();
       await player.play();
       _beginStats();
       store.ensureLyricsForPlayback(current, nextTrack);
@@ -196,6 +198,18 @@ class PlayerController extends ChangeNotifier {
     _statsTrack = null;
     _startedAt = null;
     _listenedSec = 0;
+  }
+
+  /// True shuffle: whole queue shuffled by the player, random start,
+  /// every song plays once before repeating (no subset repeats).
+  Future<void> playShuffled(List<Track> tracks) async {
+    if (tracks.isEmpty) return;
+    shuffle = true;
+    final start = DateTime.now().microsecondsSinceEpoch % tracks.length;
+    await playQueue(tracks, start);
+    await player.setShuffleModeEnabled(true);
+    await player.shuffle();
+    notifyListeners();
   }
 
   Future<void> toggle() async {

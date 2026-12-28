@@ -63,15 +63,35 @@ class _StatsScreenState extends State<StatsScreen> {
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: FilledButton.icon(
-              onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                      builder: (_) =>
-                          WrappedScreen(widget.store, _range))),
-              icon: const Icon(Icons.auto_awesome_rounded),
-              label: Text('Open ${_range.label} Wrapped'),
-            ),
+            child: Row(children: [
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) =>
+                              WrappedScreen(widget.store, _range))),
+                  icon: const Icon(Icons.auto_awesome_rounded),
+                  label: Text('Open ${_range.label} Wrapped'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    final queue = s.topSongs
+                        .map((e) => widget.store.byId(e.key))
+                        .whereType<Track>()
+                        .toList();
+                    if (queue.isNotEmpty) {
+                      widget.player.playQueue(queue, 0);
+                    }
+                  },
+                  icon: const Icon(Icons.play_arrow_rounded),
+                  label: const Text('Listen to my Rewind'),
+                ),
+              ),
+            ]),
           ),
           const SectionTitle('Top songs'),
           for (var i = 0; i < s.topSongs.take(20).length; i++)

@@ -526,7 +526,10 @@ class LyricsView extends StatefulWidget {
   final Track track;
   final AppStore store;
   final PlayerController player;
-  const LyricsView(this.track, this.store, this.player, {super.key});
+  final Stream<Duration>? positionStreamOverride;
+  final void Function(Duration)? onSeekOverride;
+  const LyricsView(this.track, this.store, this.player,
+      {super.key, this.positionStreamOverride, this.onSeekOverride});
   @override
   State<LyricsView> createState() => _LyricsViewState();
 }
@@ -543,7 +546,7 @@ class _LyricsViewState extends State<LyricsView> {
   void initState() {
     super.initState();
     _load();
-    _sub = widget.player.positionStream.listen(_onPos);
+    _sub = (widget.positionStreamOverride ?? widget.player.positionStream).listen(_onPos);
   }
 
   @override
@@ -717,7 +720,9 @@ class _LyricsViewState extends State<LyricsView> {
                     final line = res.lines[i];
                     final active = i == _active;
                     return InkWell(
-                      onTap: () => widget.player.seek(line.time),
+                      onTap: () => widget.onSeekOverride != null
+                          ? widget.onSeekOverride!(line.time)
+                          : widget.player.seek(line.time),
                       child: Container(
                         constraints: const BoxConstraints(minHeight: 64),
                         alignment: Alignment.centerLeft,
@@ -894,7 +899,14 @@ class LyricsScreen extends StatelessWidget {
   final Track track;
   final AppStore store;
   final PlayerController player;
-  const LyricsScreen(this.track, this.store, this.player, {super.key});
+  final Stream<Duration>? positionStreamOverride;
+  final void Function(Duration)? onSeekOverride;
+  final Widget? controlsOverride;
+  const LyricsScreen(this.track, this.store, this.player,
+      {super.key,
+      this.positionStreamOverride,
+      this.onSeekOverride,
+      this.controlsOverride});
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -929,7 +941,12 @@ class LyricsScreen extends StatelessWidget {
               Expanded(
                   child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 14),
-                      child: LyricsView(t, store, player))),
+                      child: LyricsView(t, store, player,
+                          positionStreamOverride: positionStreamOverride,
+                          onSeekOverride: onSeekOverride))),
+              if (controlsOverride != null)
+                controlsOverride!
+              else
               Padding(
                 padding: const EdgeInsets.fromLTRB(24, 4, 24, 14),
                 child: Column(children: [
@@ -967,8 +984,9 @@ class LyricsScreen extends StatelessWidget {
   }
 }
 
-/// Desktop side panel: synced lyrics automatically beside the main layout
-/// while a song plays. Collapsible (remembered), drag edge to resize.
+/// Desktop right panel (three-pane shell): Now Playing + synced lyrics
+/// automatically beside the main layout while a song plays, queue below.
+/// Collapsible (remembered), drag edge to resize.
 class DesktopLyricsPanel extends StatelessWidget {
   final AppStore store;
   final PlayerController player;
@@ -1002,7 +1020,7 @@ class DesktopLyricsPanel extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontWeight: FontWeight.w800)),
-            subtitle: Text('${t.artist} • Lyrics',
+            subtitle: Text('${t.artist} • Now playing',
                 maxLines: 1, overflow: TextOverflow.ellipsis),
             trailing: IconButton(
                 icon: const Icon(Icons.keyboard_double_arrow_right_rounded),
@@ -1010,9 +1028,46 @@ class DesktopLyricsPanel extends StatelessWidget {
                 onPressed: onCollapse),
           ),
           Expanded(
+              flex: 3,
               child: Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 0, 14, 14),
+                  padding: const EdgeInsets.fromLTRB(10, 0, 14, 8),
                   child: LyricsView(t, store, player))),
+          if (player.queue.length > 1) ...[
+            const ListTile(
+                dense: true,
+                title: Text('Queue',
+                    style: TextStyle(fontWeight: FontWeight.w800))),
+            Expanded(
+              flex: 2,
+              child: ListView.builder(
+                itemCount: player.queue.length,
+                itemBuilder: (context, i) {
+                  final qt = player.queue[i];
+                  final current = i == player.index;
+                  return ListTile(
+                    dense: true,
+                    leading: Artwork(qt, store, size: 36, radius: 8),
+                    title: Text(qt.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontWeight:
+                                current ? FontWeight.w800 : FontWeight.w600,
+                            color: current
+                                ? Theme.of(context).colorScheme.primary
+                                : null)),
+                    subtitle: Text(qt.artist,
+                        maxLines: 1, overflow: TextOverflow.ellipsis),
+                    trailing: current
+                        ? Icon(Icons.graphic_eq_rounded,
+                            color: Theme.of(context).colorScheme.primary)
+                        : null,
+                    onTap: () => player.playQueue(player.queue, i),
+                  );
+                },
+              ),
+            ),
+          ],
         ]),
       ),
     ]);

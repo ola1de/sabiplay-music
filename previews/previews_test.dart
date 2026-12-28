@@ -14,6 +14,8 @@ import 'package:sabiplay_music/local/screens.dart';
 import 'package:sabiplay_music/local/store.dart';
 import 'package:sabiplay_music/local/ui.dart';
 import 'package:sabiplay_music/local/wrapped.dart';
+import 'package:sabiplay_music/online/online.dart';
+import 'package:sabiplay_music/online/online_screens.dart';
 
 late AppStore store;
 late PlayerController player;
@@ -133,6 +135,38 @@ void main() {
     player.queue = [track];
     player.index = 0;
     await shoot(tester, LyricsScreen(track, store, player), '05-lyrics');
+  });
+  testWidgets('phone nigeria top 50 online', (tester) async {
+    final online = OnlinePlayer(store, GoogleAuth());
+    final tracks = [
+      for (final t in store.tracks)
+        OnlineTrack(
+            id: 'deezer:${t.title.hashCode}',
+            title: t.title,
+            artist: t.artist,
+            album: t.album,
+            durationSec: 210),
+    ];
+    await shoot(
+        tester,
+        OnlineCollectionScreen(
+            'Nigeria Top 50', tracks, online, store, player,
+            subtitle: 'See what Nigeria is playing'),
+        '06-nigeria-top50');
+  });
+  testWidgets('phone online player song view', (tester) async {
+    final online = OnlinePlayer(store, GoogleAuth());
+    online.queue = [
+      OnlineTrack(
+          id: 'deezer:1',
+          title: 'Infinity',
+          artist: 'Olamide',
+          album: 'Carpe Diem',
+          durationSec: 172),
+    ];
+    online.index = 0;
+    await shoot(
+        tester, OnlinePlayerScreen(online, store, player), '07-online-player');
   });
   testWidgets('windows lyrics side panel', (tester) async {
     final track = store.tracks.first;

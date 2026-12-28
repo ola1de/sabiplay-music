@@ -15,6 +15,8 @@ class AppStore extends ChangeNotifier {
   List<Track> tracks = [];
   List<Playlist> playlists = [];
   Set<String> liked = {};
+  Set<String> pinnedPlaylists = {};
+  List<String> playlistFolders = [];
   List<String> history = [];
   List<PlayEvent> events = [];
   List<String> folders = []; // watched folders (desktop / imported)
@@ -30,7 +32,10 @@ class AppStore extends ChangeNotifier {
   double fontScale = 1.0;
   bool autoLyrics = true;
   bool lyricsWifiOnly = false;
-  bool desktopLyricsPanel = true; // auto-show lyrics beside desktop layout
+  bool desktopLyricsPanel = true;
+  String youtubeApiKey = '';
+  String? googleName, googleEmail, googlePhotoUrl;
+  List<String> onlineLiked = []; // JSON-encoded OnlineTrack list // auto-show lyrics beside desktop layout
   double lyricsPanelWidth = 380;
   bool backupTags = true;
   double speed = 1.0;
@@ -64,11 +69,18 @@ class AppStore extends ChangeNotifier {
     autoLyrics = p.getBool('v2.autoLyrics') ?? true;
     lyricsWifiOnly = p.getBool('v2.lyricsWifiOnly') ?? false;
     desktopLyricsPanel = p.getBool('v2.desktopLyricsPanel') ?? true;
+    youtubeApiKey = p.getString('v3.youtubeApiKey') ?? '';
+    googleName = p.getString('v3.googleName');
+    googleEmail = p.getString('v3.googleEmail');
+    googlePhotoUrl = p.getString('v3.googlePhotoUrl');
+    onlineLiked = p.getStringList('v3.onlineLiked') ?? [];
     lyricsPanelWidth = p.getDouble('v2.lyricsPanelWidth') ?? 380;
     backupTags = p.getBool('v2.backupTags') ?? true;
     speed = p.getDouble('v2.speed') ?? 1.0;
     crossfade = p.getBool('v2.crossfade') ?? false;
     liked = (p.getStringList('v2.liked') ?? []).toSet();
+    pinnedPlaylists = (p.getStringList('v2.pinnedPlaylists') ?? []).toSet();
+    playlistFolders = p.getStringList('v2.playlistFolders') ?? [];
     history = p.getStringList('v2.history') ?? [];
     folders = p.getStringList('v2.folders') ?? [];
     try {
@@ -128,6 +140,13 @@ class AppStore extends ChangeNotifier {
     p.setBool('v2.autoLyrics', autoLyrics);
     p.setBool('v2.lyricsWifiOnly', lyricsWifiOnly);
     p.setBool('v2.desktopLyricsPanel', desktopLyricsPanel);
+    p.setString('v3.youtubeApiKey', youtubeApiKey);
+    if (googleName != null) p.setString('v3.googleName', googleName!);
+    if (googleEmail != null) p.setString('v3.googleEmail', googleEmail!);
+    if (googlePhotoUrl != null) {
+      p.setString('v3.googlePhotoUrl', googlePhotoUrl!);
+    }
+    p.setStringList('v3.onlineLiked', onlineLiked);
     p.setDouble('v2.lyricsPanelWidth', lyricsPanelWidth);
     p.setBool('v2.backupTags', backupTags);
     p.setDouble('v2.speed', speed);
@@ -139,6 +158,8 @@ class AppStore extends ChangeNotifier {
     final p = _p;
     if (p == null) return;
     p.setStringList('v2.liked', liked.toList());
+    p.setStringList('v2.pinnedPlaylists', pinnedPlaylists.toList());
+    p.setStringList('v2.playlistFolders', playlistFolders);
     p.setStringList('v2.history', history.take(200).toList());
     p.setStringList('v2.folders', folders);
     p.setString('v2.playlists',

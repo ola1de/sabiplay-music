@@ -72,13 +72,15 @@ class Track {
 class Playlist {
   String id, name;
   List<String> trackIds;
-  Playlist(this.id, this.name, this.trackIds);
+  String folder;
+  Playlist(this.id, this.name, this.trackIds, {this.folder = ''});
   Map<String, dynamic> toJson() =>
-      {'id': id, 'name': name, 'trackIds': trackIds};
+      {'id': id, 'name': name, 'trackIds': trackIds, 'folder': folder};
   factory Playlist.fromJson(Map<String, dynamic> j) => Playlist(
       j['id'] as String,
       j['name'] as String,
-      ((j['trackIds'] ?? []) as List).cast<String>());
+      ((j['trackIds'] ?? []) as List).cast<String>(),
+      folder: (j['folder'] ?? '') as String);
 }
 
 class PlayEvent {

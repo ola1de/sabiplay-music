@@ -86,7 +86,13 @@ class Artwork extends StatelessWidget {
               cacheWidth: (size * 3).round()));
     }
     return FutureBuilder<Uint8List?>(
-      future: store.artwork(track).then((b) => _artCache[key] = b),
+      future: store.artwork(track).then((b) {
+        _artCache[key] = b;
+        while (_artCache.length > 300) {
+          _artCache.remove(_artCache.keys.first);
+        }
+        return b;
+      }),
       builder: (context, snap) {
         final bytes = snap.data;
         if (bytes == null) return placeholder();

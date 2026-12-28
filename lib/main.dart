@@ -13,9 +13,13 @@ import 'local/stats.dart';
 import 'local/store.dart';
 import 'local/ui.dart';
 import 'local/wrapped.dart';
+import 'online/online.dart';
+import 'online/online_screens.dart';
 
 final store = AppStore();
 late final PlayerController player;
+final googleAuth = GoogleAuth();
+late final OnlinePlayer onlinePlayer;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -28,8 +32,14 @@ Future<void> main() async {
     systemNavigationBarContrastEnforced: false,
   ));
   await store.init();
+  googleAuth.name = store.googleName;
+  googleAuth.email = store.googleEmail;
+  googleAuth.photoUrl = store.googlePhotoUrl;
   player = PlayerController(store);
   await player.init();
+  onlinePlayer = OnlinePlayer(store, googleAuth);
+  onlinePlayer.onPlayStarted = () => player.player.pause();
+  player.onPlayStarted = () => onlinePlayer.pause();
   if (!kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
     try {
       await windowManager.ensureInitialized();
@@ -105,54 +115,107 @@ class _ShellState extends State<Shell> {
             builder: (_) => PlayerScreen(store, player)));
   }
 
+  void _openOnlinePlayer() {
+    Navigator.push(
+        context,
+        MaterialPageRoute(
+            fullscreenDialog: true,
+            builder: (_) =>
+                OnlinePlayerScreen(onlinePlayer, store, player)));
+  }
+
+  bool get _onlineActive =>
+      onlinePlayer.current != null &&
+      (onlinePlayer.playing || onlinePlayer.matching || player.current == null);
+
+  Widget _miniPlayer({VoidCallback? onToggleLyrics}) {
+    if (_onlineActive) {
+      return OnlineMiniPlayer(onlinePlayer, store, player, _openOnlinePlayer);
+    }
+    return MiniPlayer(store, player, _openPlayer,
+        onToggleLyrics: onToggleLyrics);
+  }
+
   @override
   Widget build(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= 900;
+    void openSettings() => Navigator.push(context,
+        MaterialPageRoute(
+            builder: (_) => SettingsScreen(store, _addFolder, auth: googleAuth)));
     final pages = [
-      HomeScreen(store, player, _addFolder),
-      LibraryScreen(store, player),
-      SearchScreen(store, player),
-      StatsScreen(store, player),
-      SettingsScreen(store, _addFolder),
+      HomeScreen(store, player, _addFolder, online: onlinePlayer),
+      SearchScreen(store, player, online: onlinePlayer),
+      LibraryScreen(store, player, online: onlinePlayer),
+      CreateScreen(store, player, _addFolder, openSettings),
     ];
     final destinations = const [
       (Icons.home_rounded, 'Home'),
-      (Icons.library_music_rounded, 'Library'),
       (Icons.search_rounded, 'Search'),
-      (Icons.bar_chart_rounded, 'Stats'),
-      (Icons.settings_rounded, 'Settings'),
+      (Icons.library_music_rounded, 'Library'),
+      (Icons.add_circle_rounded, 'Create'),
     ];
     return ListenableBuilder(
-      listenable: Listenable.merge([store, player]),
+      listenable: Listenable.merge([store, player, onlinePlayer]),
       builder: (context, _) {
         final body = IndexedStack(index: _tab, children: pages);
         if (wide) {
+          // Three-pane desktop shell: nav/library rail, centre rounded
+          // panel, Now Playing + lyrics + queue right panel, 8px gutters,
+          // persistent bottom player.
           return Scaffold(
-            body: Row(children: [
-              NavigationRail(
-                selectedIndex: _tab,
-                onDestinationSelected: (i) => setState(() => _tab = i),
-                labelType: NavigationRailLabelType.all,
-                leading: const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 16),
-                  child: CircleAvatar(child: Icon(Icons.music_note_rounded)),
+            body: Padding(
+              padding: const EdgeInsets.all(8),
+              child: Row(children: [
+                NavigationRail(
+                  selectedIndex: _tab,
+                  onDestinationSelected: (i) => setState(() => _tab = i),
+                  labelType: NavigationRailLabelType.all,
+                  leading: const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 16),
+                    child:
+                        CircleAvatar(child: Icon(Icons.music_note_rounded)),
+                  ),
+                  trailing: Expanded(
+                    child: Align(
+                      alignment: Alignment.bottomCenter,
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: IconButton(
+                            icon: const Icon(Icons.settings_rounded),
+                            tooltip: 'Settings',
+                            onPressed: openSettings),
+                      ),
+                    ),
+                  ),
+                  destinations: [
+                    for (final (icon, label) in destinations)
+                      NavigationRailDestination(
+                          icon: Icon(icon), label: Text(label))
+                  ],
                 ),
-                destinations: [
-                  for (final (icon, label) in destinations)
-                    NavigationRailDestination(
-                        icon: Icon(icon), label: Text(label))
+                const SizedBox(width: 8),
+                Expanded(
+                  child: ClipRRect(
+                      borderRadius: BorderRadius.circular(20), child: body),
+                ),
+                if (store.desktopLyricsPanel &&
+                    (_onlineActive || player.current != null)) ...[
+                  const SizedBox(width: 8),
+                  if (_onlineActive)
+                    DesktopOnlinePanel(onlinePlayer, store, player,
+                        onCollapse: () {
+                      store.desktopLyricsPanel = false;
+                      store.saveSettings();
+                    })
+                  else
+                    DesktopLyricsPanel(store, player, onCollapse: () {
+                      store.desktopLyricsPanel = false;
+                      store.saveSettings();
+                    }),
                 ],
-              ),
-              const VerticalDivider(width: 1),
-              Expanded(child: body),
-              if (store.desktopLyricsPanel && player.current != null)
-                DesktopLyricsPanel(store, player, onCollapse: () {
-                  store.desktopLyricsPanel = false;
-                  store.saveSettings();
-                }),
-            ]),
-            bottomNavigationBar: MiniPlayer(store, player, _openPlayer,
-                onToggleLyrics: () {
+              ]),
+            ),
+            bottomNavigationBar: _miniPlayer(onToggleLyrics: () {
               store.desktopLyricsPanel = !store.desktopLyricsPanel;
               store.saveSettings();
             }),
@@ -161,7 +224,7 @@ class _ShellState extends State<Shell> {
         return Scaffold(
           body: body,
           bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
-            MiniPlayer(store, player, _openPlayer),
+            _miniPlayer(),
             NavigationBar(
               selectedIndex: _tab,
               onDestinationSelected: (i) => setState(() => _tab = i),
